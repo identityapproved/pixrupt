@@ -1,0 +1,21 @@
+[package]
+name = "pixrupt"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "GPU-accelerated glitch art studio for Linux (egui + wgpu)"
+repository = "https://codeberg.org/identityapproved/pixrupt"
+
+[dependencies]
+# egui / eframe / egui-wgpu / wgpu MUST be a mutually-compatible set (lockstep release).
+eframe = { version = "0.31", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
+egui = "0.31"
+egui-wgpu = "0.31"
+# angle -> wgc/gles (OpenGL backend, works on Mesa/virtio where Vulkan is absent);
+# vulkan-portability -> wgc/vulkan (real GPUs). wgpu 24 has no plain gles/vulkan facade features.
+wgpu = { version = "24", features = ["angle", "vulkan-portability"] }
+image = "0.25"
+rfd = "0.15"
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"
+anyhow = "1"
