@@ -15,7 +15,6 @@ egui-wgpu = "0.31"
 # vulkan-portability -> wgc/vulkan (real GPUs). wgpu 24 has no plain gles/vulkan facade features.
 wgpu = { version = "24", features = ["angle", "vulkan-portability"] }
 image = "0.25"
-rfd = "0.15"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
 anyhow = "1"

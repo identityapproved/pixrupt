@@ -7,6 +7,30 @@ The pre-push guard ([`.githooks/pre-push`](.githooks/pre-push)) blocks pushing a
 changed file whose box is still `[ ]` or missing. Each item links to the file, so
 `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-07 — Document main.rs
+
+- [ ] [`src/main.rs`](src/main.rs) — added module-level doc comment (eframe ownership model, module split) and detailed inline comments across `Pixrupt`, `new` (type-map stash rationale), `show_picker` (immediate-mode deferred-action pattern, dir scan/sort), `load_image` (CPU-decode vs deferred GPU-upload split), and `update` (panels, aspect-fit math, paint callback). Comments only — no logic change; builds clean.
+
+## 2026-06-07 — Replace rfd with in-app egui file picker
+
+- [ ] [`src/main.rs`](src/main.rs) — dropped `rfd::FileDialog` (xdg-portal FileChooser unimplemented on this wlroots/dwl session — only wlr portal backend installed, no FileChooser impl, so `pick_file()` returned `None` and nothing opened). Added a minimal in-app picker: `picker_open`/`picker_dir` state, `PICKER_EXTS`, `show_picker()` renders an `egui::Window` browsing dirs (`../`, sorted subdirs) + image files via `std::fs::read_dir`, hidden entries skipped; clicking a file calls `load_image` and closes. Zero new deps. Builds clean.
+- [ ] [`Cargo.toml`](Cargo.toml) — removed `rfd = "0.15"` dependency.
+
+## 2026-06-06 — Step 5: load image via file dialog
+
+- [ ] [`src/main.rs`](src/main.rs) — "Load image…" button opens `rfd::FileDialog` (png/jpg/jpeg/bmp/gif/webp), decodes via `image::open` → RGBA8, updates `image_size` + queues `pending_upload` for next-frame GPU reload; decode errors shown as a red panel label (`error` field). Builds clean.
+
+## 2026-06-06 — Step 3+4: wgpu canvas + chromatic shader
+
+- [ ] [`shaders/chromatic.wgsl`](shaders/chromatic.wgsl) — fullscreen-triangle vertex shader (3 verts from `vertex_index`, Y-flipped UVs) + chromatic-aberration fragment (R/+offset, G/center, B/-offset, scaled by strength, clamped).
+- [ ] [`src/renderer.rs`](src/renderer.rs) — new module: `RenderResources` (pipeline, bind group layout [uniform/texture/sampler], clamp+linear sampler, uniform buffer); `TextureUpload`; `ChromaticCallback` impl `CallbackTrait` (`prepare` writes uniforms + uploads pending image, `paint` binds + draws 3 verts); `default_image` gradient+checker placeholder.
+- [ ] [`src/main.rs`](src/main.rs) — `mod renderer`; `Pixrupt::new(cc)` builds resources into `callback_resources`; central panel aspect-fits a rect and adds the `egui_wgpu::Callback`; sliders drive `params` live. Builds clean.
+
+## 2026-06-06 — Step 2: effect params + side-panel sliders
+
+- [ ] [`src/effects.rs`](src/effects.rs) — new module: `ChromaticUniforms` (`#[repr(C)]`, `Pod`/`Zeroable`, 16-byte padded) + `Default` (offset `[0.005, 0.0]`, strength `1.0`).
+- [ ] [`src/main.rs`](src/main.rs) — `mod effects`; app holds `params: ChromaticUniforms`; left `SidePanel` with X/Y offset + strength sliders and a Reset button; central panel prints live values (no GPU yet). Compiles clean.
+
 ## 2026-06-04 — Step 1: scaffold + empty eframe window
 
 - [ ] [`Cargo.toml`](Cargo.toml) — package metadata + `license = "GPL-3.0-or-later"`; pinned dep set (eframe/egui/egui-wgpu 0.31, wgpu 24, image 0.25, rfd 0.15, bytemuck 1, pollster 0.4, anyhow 1). wgpu features `angle`(→gles) + `vulkan-portability`(→vulkan) added: default build compiled only dx12/metal/webgpu → no Linux backend → `NoSuitableAdapterFound`. Note: GL still unusable on this Bay Trail laptop (wgpu 24 hardcodes EGL robust-access → `EGL_BAD_MATCH`); dev runs on lavapipe software Vulkan.
