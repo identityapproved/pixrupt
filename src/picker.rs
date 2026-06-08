@@ -152,34 +152,43 @@ impl FilePicker {
     }
 }
 
-/// In-app "Save PNG" dialog: browse to a directory and type a file name.
+/// In-app "Save image" dialog: browse to a directory and type a file name.
 /// Mirrors [`FilePicker`] but for choosing an output path rather than an
-/// existing file. Render with [`SaveDialog::show`].
+/// existing file. The file extension chooses the output format (the caller
+/// decides which extensions it can encode). Render with [`SaveDialog::show`].
 pub struct SaveDialog {
     open: bool,
     dir: PathBuf,
-    /// Editable output file name (a `.png` extension is enforced on save).
+    /// Editable output file name.
     filename: String,
+    /// Extension appended when the typed name has none (e.g. the source image's
+    /// extension). No leading dot.
+    fallback_ext: String,
 }
 
 impl SaveDialog {
-    /// Create a closed dialog rooted at [`default_dir`] with a default name.
+    /// Create a closed dialog rooted at [`default_dir`].
     pub fn new() -> Self {
         Self {
             open: false,
             dir: default_dir(),
-            filename: "pixrupt.png".to_string(),
+            filename: String::new(),
+            fallback_ext: "png".to_string(),
         }
     }
 
-    /// Show the dialog. Marks it visible (idempotent if already open).
-    pub fn open(&mut self) {
+    /// Open the dialog, seeding the file-name field with `suggested_name` and
+    /// the `fallback_ext` used if the user clears the extension. Idempotent.
+    pub fn open(&mut self, suggested_name: String, fallback_ext: String) {
+        self.filename = suggested_name;
+        self.fallback_ext = fallback_ext;
         self.open = true;
     }
 
     /// Render the dialog for this frame if open. Returns the chosen output path
-    /// (directory + file name, with a `.png` extension ensured) on the frame the
-    /// Save button is clicked. Same deferred-action pattern as [`FilePicker`].
+    /// (directory + file name) on the frame the Save button is clicked; the
+    /// file name keeps whatever extension the user typed, or gets `fallback_ext`
+    /// appended if it has none. Same deferred-action pattern as [`FilePicker`].
     pub fn show(&mut self, ctx: &egui::Context) -> Option<PathBuf> {
         if !self.open {
             return None;
@@ -187,7 +196,7 @@ impl SaveDialog {
         let mut win_open = true;
         let mut go: Option<PathBuf> = None;
         let mut save = false;
-        egui::Window::new("Save PNG")
+        egui::Window::new("Save image")
             .open(&mut win_open)
             .resizable(true)
             .default_size([460.0, 360.0])
@@ -214,6 +223,7 @@ impl SaveDialog {
                     ui.label("File name:");
                     ui.text_edit_singleline(&mut self.filename);
                 });
+                ui.label("Extension sets the format (png, jpg, bmp, …).");
                 // Disable Save while the name is blank.
                 let can_save = !self.filename.trim().is_empty();
                 if ui
@@ -229,9 +239,10 @@ impl SaveDialog {
         if save {
             self.open = false;
             let mut name = self.filename.trim().to_string();
-            // Ensure a .png extension (case-insensitive check).
-            if !name.to_lowercase().ends_with(".png") {
-                name.push_str(".png");
+            // Keep the user's extension; only append the fallback if none typed.
+            if std::path::Path::new(&name).extension().is_none() {
+                name.push('.');
+                name.push_str(&self.fallback_ext);
             }
             return Some(self.dir.join(name));
         }

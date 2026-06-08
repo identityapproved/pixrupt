@@ -62,10 +62,38 @@ struct Pixrupt {
     /// Last image-load error, shown as a red label in the panel. Cleared on the
     /// next successful load.
     error: Option<String>,
+    /// Extension of the currently-loaded image (lowercased, no dot). Used as the
+    /// default output format so a save preserves the source extension. `"png"`
+    /// for the startup placeholder.
+    source_ext: String,
     /// In-app file browser (see `picker` module). Owns its own open/dir state.
     picker: FilePicker,
-    /// In-app "Save PNG" dialog. Owns its own open/dir/filename state.
+    /// In-app "Save image" dialog. Owns its own open/dir/filename state.
     save_dialog: SaveDialog,
+}
+
+/// Compact UTC timestamp `YYYYMMDD-HHMMSS` for default output file names.
+/// Pure std (no chrono): civil date derived from the Unix epoch via Howard
+/// Hinnant's algorithm.
+fn timestamp() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let (days, rem) = ((secs / 86_400) as i64, secs % 86_400);
+    let (hh, mm, ss) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    // days since 1970-01-01 -> civil (year, month, day), UTC.
+    let z = days + 719_468;
+    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}{m:02}{d:02}-{hh:02}{mm:02}{ss:02}")
 }
 
 impl Pixrupt {
@@ -99,14 +127,17 @@ impl Pixrupt {
                 height: h,
             }),
             error: None,
+            source_ext: "png".to_string(),
             picker: FilePicker::new(),
             save_dialog: SaveDialog::new(),
         }
     }
 
-    /// Render the current image+effect at native resolution and write it to
-    /// `path` as a PNG. Errors are surfaced in the UI rather than panicking.
-    fn save_png(&mut self, path: std::path::PathBuf, frame: &eframe::Frame) {
+    /// Render the current image+effect at the original resolution and write it
+    /// to `path`. The output format is chosen from `path`'s extension (png, jpg,
+    /// bmp, …); the `image` crate encodes accordingly. Errors are surfaced in
+    /// the UI rather than panicking.
+    fn save_image(&mut self, path: std::path::PathBuf, frame: &eframe::Frame) {
         let Some(rs) = frame.wgpu_render_state() else {
             self.error = Some("Save failed: no wgpu render state".to_string());
             return;
@@ -130,7 +161,20 @@ impl Pixrupt {
             }
         };
 
-        match image::save_buffer(&path, &rgba, w, h, image::ExtendedColorType::Rgba8) {
+        // Format follows the file extension. JPEG has no alpha channel, so drop
+        // it; all other supported formats take RGBA directly.
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_lowercase())
+            .unwrap_or_default();
+        let result = if matches!(ext.as_str(), "jpg" | "jpeg") {
+            let rgb: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+            image::save_buffer(&path, &rgb, w, h, image::ExtendedColorType::Rgb8)
+        } else {
+            image::save_buffer(&path, &rgba, w, h, image::ExtendedColorType::Rgba8)
+        };
+        match result {
             Ok(()) => self.error = None,
             Err(e) => self.error = Some(format!("Save failed: {e}")),
         }
@@ -149,6 +193,13 @@ impl Pixrupt {
                 let rgba = img.to_rgba8();
                 let (w, h) = rgba.dimensions();
                 self.image_size = [w, h];
+                // Remember the source extension as the default save format.
+                self.source_ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_lowercase())
+                    .filter(|e| !e.is_empty())
+                    .unwrap_or_else(|| "png".to_string());
                 self.pending_upload = Some(TextureUpload {
                     rgba: rgba.into_raw(),
                     width: w,
@@ -178,8 +229,11 @@ impl eframe::App for Pixrupt {
                     if ui.button("Load image…").clicked() {
                         self.picker.open();
                     }
-                    if ui.button("Save PNG…").clicked() {
-                        self.save_dialog.open();
+                    if ui.button("Save image…").clicked() {
+                        // Default name: pixrupt_<UTC timestamp>.<source ext>,
+                        // preserving the loaded image's extension/format.
+                        let name = format!("pixrupt_{}.{}", timestamp(), self.source_ext);
+                        self.save_dialog.open(name, self.source_ext.clone());
                     }
                 });
                 // Surface the last load/save failure, if any.
@@ -238,7 +292,7 @@ impl eframe::App for Pixrupt {
             self.load_image(path);
         }
         if let Some(path) = self.save_dialog.show(ctx) {
-            self.save_png(path, frame);
+            self.save_image(path, frame);
         }
     }
 }

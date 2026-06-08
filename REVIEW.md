@@ -7,6 +7,11 @@ The pre-push guard ([`.githooks/pre-push`](.githooks/pre-push)) blocks pushing a
 changed file whose box is still `[ ]` or missing. Each item links to the file, so
 `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-08 — Save: timestamped default name, multi-format, preserve source (branch `feat/io-png-export`)
+
+- [ ] [`src/main.rs`](src/main.rs) — `source_ext` field (loaded image's extension, lowercased; `"png"` for placeholder) set in `load_image`. New pure-std `timestamp()` (`YYYYMMDD-HHMMSS` UTC, Hinnant civil-date — no chrono). Save button seeds default name `pixrupt_<timestamp>.<source_ext>` and passes it to the dialog. `save_png` → `save_image`: format chosen from the output path's extension; native resolution preserved; JPEG path drops alpha (RGBA→RGB), others encode RGBA.
+- [ ] [`src/picker.rs`](src/picker.rs) — `SaveDialog` no longer forces `.png`: `open(suggested_name, fallback_ext)` seeds the field; on save the user's typed extension is kept, `fallback_ext` appended only when none is typed. Window/title renamed "Save image"; added a hint that the extension picks the format.
+
 ## 2026-06-08 — Step 6: save PNG (branch `feat/io-png-export`)
 
 - [ ] [`src/renderer.rs`](src/renderer.rs) — added offscreen PNG export. New `SAVE_FORMAT` (`Rgba8UnormSrgb`, no swizzle on readback), factored pipeline creation into `build_pipeline`, added second `offscreen_pipeline` targeting `SAVE_FORMAT`. New `render_to_rgba(device, queue, w, h, params)`: renders the effect into a native-res offscreen texture, `copy_texture_to_buffer` with 256-byte-aligned `bytes_per_row` (`div_ceil`), maps the readback buffer (blocks on `poll(Wait)`), strips row padding → tightly-packed RGBA. Errs if no image loaded.
