@@ -258,6 +258,12 @@ impl eframe::App for Pixrupt {
                 ui.add(egui::Slider::new(&mut self.params.offset[0], -r..=r).text("X offset"));
                 ui.add(egui::Slider::new(&mut self.params.offset[1], -r..=r).text("Y offset"));
                 ui.add(egui::Slider::new(&mut self.params.strength, 0.0..=1.0).text("Strength"));
+                // Cycle toggle: wrap samples past the edge vs clamp (no seam).
+                // Stored in the uniform as f32; mirror it through a bool checkbox.
+                let mut cycle = self.params.cycle >= 0.5;
+                if ui.checkbox(&mut cycle, "Cycle edges (wrap)").changed() {
+                    self.params.cycle = if cycle { 1.0 } else { 0.0 };
+                }
                 // Restore default offsets/strength.
                 if ui.button("Reset").clicked() {
                     self.params = ChromaticUniforms::default();

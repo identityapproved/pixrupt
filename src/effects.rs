@@ -28,7 +28,7 @@ fn wrap_unit(v: f32) -> f32 {
 /// Uniforms for the chromatic-aberration effect.
 ///
 /// Layout must match the WGSL `Uniforms` struct exactly: two f32s of offset,
-/// one f32 strength, one f32 of padding to reach 16-byte (vec4) alignment.
+/// one f32 strength, one f32 cycle flag — 16 bytes (vec4 alignment).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct ChromaticUniforms {
@@ -36,8 +36,9 @@ pub struct ChromaticUniforms {
     pub offset: [f32; 2],
     /// Overall multiplier (0.0..1.0).
     pub strength: f32,
-    /// Pad to 16 bytes.
-    pub _pad: f32,
+    /// Cycle flag: `1.0` wraps samples past the edge (cyclic), `0.0` clamps to
+    /// the edge (no wrap seam). Boolean carried as f32 for the uniform layout.
+    pub cycle: f32,
 }
 
 impl Default for ChromaticUniforms {
@@ -45,7 +46,8 @@ impl Default for ChromaticUniforms {
         Self {
             offset: [0.005, 0.0],
             strength: 1.0,
-            _pad: 0.0,
+            // Cycling off by default: no wrapped edges unless the user opts in.
+            cycle: 0.0,
         }
     }
 }

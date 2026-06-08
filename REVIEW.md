@@ -6,6 +6,14 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-08 — Cycle on/off toggle (default off) (branch `feat/ui-canvas-mouse-drag`)
+
+Cycling is now opt-in: off by default (no wrapped edge seam), toggled by a checkbox. The Repeat sampler stays; a per-draw flag decides wrap vs clamp.
+
+- [ ] [`src/effects.rs`](src/effects.rs) — `ChromaticUniforms._pad` → `cycle: f32` (1.0 wrap / 0.0 clamp); `Default` sets `cycle = 0.0`.
+- [ ] [`shaders/chromatic.wgsl`](shaders/chromatic.wgsl) — `Uniforms._pad` → `cycle`; fragment clamps the R/B sample coords to [0,1] when `cycle < 0.5`, samples raw (wraps via Repeat) when on.
+- [ ] [`src/main.rs`](src/main.rs) — "Cycle edges (wrap)" checkbox mirrored through `params.cycle` (f32 ↔ bool).
+
 ## 2026-06-08 — Cyclic/infinite drag (wrap + repeat sampler) (branch `feat/ui-canvas-mouse-drag`)
 
 Drag offset no longer hits a wall: the sampler wraps and the offset cycles (period 1.0), so dragging is effectively infinite and seamless.
