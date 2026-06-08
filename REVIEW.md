@@ -6,6 +6,14 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-08 — Mouse drag on canvas to manipulate effects (branch `feat/ui-canvas-mouse-drag`)
+
+Major feature: the image canvas is now a direct-manipulation surface. Built as a reusable extension point for all future effects, wired up for chromatic aberration first.
+
+- [ ] [`src/effects.rs`](src/effects.rs) — new `CanvasDrag` trait (`drag(&mut self, du, dv)` with resolution-normalized deltas, 1.0 == full image) + `CHROMATIC_OFFSET_LIMIT` const. `impl CanvasDrag for ChromaticUniforms` pushes the RGB-split offset, clamped to ±limit.
+- [ ] [`src/main.rs`](src/main.rs) — canvas allocated with `Sense::drag()`; a drag forwards the rect-normalized delta to `self.params.drag(...)`; Grab/Grabbing cursor on hover/drag. Sliders widened to symmetric `-limit..=limit` so they stay in sync with drag; added "Drag on the image…" hint.
+- [ ] [`CLAUDE.md`](CLAUDE.md) — architecture note: direct manipulation is an effect concern via `CanvasDrag`; new effects add drag by `impl CanvasDrag`, canvas routing stays generic.
+
 ## 2026-06-08 — Save dialog defaults to source image's directory (branch `fix/io-save-default-dir`)
 
 - [ ] [`src/picker.rs`](src/picker.rs) — `SaveDialog::open` gains a `start_dir: Option<PathBuf>` arg; when `Some`, the browser opens there, else keeps the last-used dir.
