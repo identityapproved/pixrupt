@@ -29,4 +29,6 @@ Licensed under **GPL-3.0-or-later**. See [`LICENSE`](LICENSE) for the full text.
 
 ## Contributing
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md). Contributions require a DCO sign-off (`git commit -s`).
+pixrupt is a solo project; external contributions are not solicited. Bug reports
+are welcome via issues. See [`CONTRIBUTING.md`](CONTRIBUTING.md) — any code accepted
+by invitation is subject to the project's [Contributor License Agreement](CLA.md).

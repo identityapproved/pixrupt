@@ -7,6 +7,16 @@ The pre-push guard ([`.githooks/pre-push`](.githooks/pre-push)) blocks pushing a
 changed file whose box is still `[ ]` or missing. Each item links to the file, so
 `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-08 — Switch DCO → CLA (solo project, retain relicensing control)
+
+License unchanged (GPL-3.0-or-later). Replaced the inbound-contribution process: DCO (which forbids relicensing) → a CLA that grants the maintainer the right to relicense, so a solo author keeps full licensing control.
+
+- [ ] [`CLA.md`](CLA.md) — new: Individual CLA, adapted from Apache ICLA v2.0 (license-grant style — contributor retains copyright). Broad copyright + patent license to the Project Owner, explicit right to relicense/dual-license (GPL/other OSS/proprietary), third-party-material clause, AS-IS. Top-of-file unvetted-template disclaimer (lawyer review before commercial use). Acceptance is manual via a statement in the first merge-request description (no Forgejo CLA bot) — not a `Signed-off-by` trailer.
+- [ ] [`CONTRIBUTING.md`](CONTRIBUTING.md) — rewritten: solo project, external contributions not solicited / accepted only by invitation, bug reports via issues; CLA (not DCO) covers any accepted code, agreed by acknowledging it in the first merge-request description (Forgejo terminology, no sign-off).
+- [ ] [`DCO`](DCO) — deleted (replaced by CLA).
+- [ ] [`README.md`](README.md) — Contributing section reworded: solo project, points at CLA instead of DCO sign-off.
+- [ ] [`.githooks/pre-push`](.githooks/pre-push) — exempt-paths list `DCO` → `CLA.md`.
+
 ## 2026-06-08 — Clippy fixes
 
 - [ ] [`src/picker.rs`](src/picker.rs) — `clippy::unnecessary_sort_by`: `sort_by(|a,b| a.0.to_lowercase().cmp(&b.0.to_lowercase()))` → `sort_by_key(|a| a.0.to_lowercase())` for both `dirs` and `files`.

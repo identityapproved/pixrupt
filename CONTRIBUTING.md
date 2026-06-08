@@ -1,44 +1,36 @@
 # Contributing to pixrupt
 
-Contributions are welcome — bug reports, feature ideas, code, docs, and test images all help.
+pixrupt is a **solo project**, developed by a single maintainer. External
+contributions are **not solicited** and, as a rule, are not accepted.
 
-pixrupt is hosted on [Codeberg](https://codeberg.org) (Forgejo). To contribute:
+## Bug reports
 
-- **Report a bug or propose a feature:** open an issue on the Codeberg repository. Include your OS, GPU/driver (Mesa version, Wayland or X11), and steps to reproduce.
-- **Submit code:** fork the repository, push your changes to a branch on your fork, and open a **merge request** (pull request) against the upstream branch. Keep changes focused; one logical change per merge request makes review easier.
+Bug reports are welcome. Open an issue on the [Codeberg](https://codeberg.org)
+repository. Include your OS, GPU/driver (Mesa version, Wayland or X11), and steps
+to reproduce. Issues are for reporting problems — not a queue for outside patches.
 
-## Developer Certificate of Origin (DCO) sign-off
+## Code contributions
 
-This project uses the **Developer Certificate of Origin (DCO) 1.1** instead of a CLA. Every commit must carry a `Signed-off-by` trailer:
+Unsolicited merge requests will generally be closed without merge. If you have a
+change you believe belongs upstream, open an issue to discuss it **first**. Code
+is accepted only by explicit invitation from the maintainer.
 
-```
-Signed-off-by: Your Name <your.email@example.com>
-```
+## Contributor License Agreement (CLA)
 
-By adding this trailer, you certify that you wrote the change or otherwise have the right to submit it under the project's license, as set out in full in the [`DCO`](DCO) file. The name and email must be real and match your commit author identity.
+If — and only if — the maintainer agrees to accept code from you, your
+contribution is covered by the project's
+[Individual Contributor License Agreement](CLA.md). By opening a merge request
+against this Codeberg repository, you agree to the terms in [`CLA.md`](CLA.md):
+you retain copyright in your work but grant the maintainer a broad, irrevocable
+license to use, modify, sublicense, and **relicense** it — including under a
+different or commercial license — so the project's licensing stays under sole
+control.
 
-### How to sign off
+Because Codeberg/Forgejo has no built-in CLA bot, acceptance is manual. In the
+**description of your first merge request**, include the statement:
 
-Add the trailer automatically with `-s` / `--signoff`:
+> I have read and agree to the pixrupt CLA (CLA.md).
 
-```bash
-git commit -s -m "Add pixel-sort effect"
-```
-
-Forgot to sign off the last commit:
-
-```bash
-git commit --amend -s --no-edit
-```
-
-Sign off a whole branch of existing commits:
-
-```bash
-git rebase --signoff main
-```
-
-Merge requests whose commits are not signed off will be asked to amend before merge.
-
-## Note on a possible future CLA
-
-This project currently uses **DCO only** — no CLA, no copyright assignment. If commercial or dual-licensing is pursued in the future, the project may adopt a Contributor License Agreement at that point. This note is informational so contributors are aware; nothing is required of you today beyond the DCO sign-off above.
+(or tick the equivalent checkbox if the merge-request template offers one).
+Submitting that merge request records your agreement for the contributions in it
+and in your later merge requests. See [`CLA.md`](CLA.md) for the full terms.

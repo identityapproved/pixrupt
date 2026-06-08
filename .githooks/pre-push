@@ -28,7 +28,7 @@ fi
 # Paths that never need a review entry (config/license/lockfiles + the log itself).
 is_exempt() {
     case "$1" in
-        "$REVIEW_FILE"|.githooks/*|.gitignore|LICENSE|LICENSE-*|DCO|*.lock) return 0 ;;
+        "$REVIEW_FILE"|.githooks/*|.gitignore|LICENSE|LICENSE-*|CLA.md|*.lock) return 0 ;;
         *) return 1 ;;
     esac
 }
