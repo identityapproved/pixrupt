@@ -6,6 +6,10 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-08 — Step 7: README (branch `docs/readme`)
+
+- [ ] [`README.md`](README.md) — expanded from stub: description, Features, Build & run, Usage, kept Requirements, Roadmap, Contributing, License. No screenshot/sample assets until v1.0.
+
 ## 2026-06-08 — Cycle on/off toggle (default off) (branch `feat/ui-canvas-mouse-drag`)
 
 Cycling is now opt-in: off by default (no wrapped edge seam), toggled by a checkbox. The Repeat sampler stays; a per-draw flag decides wrap vs clamp.
