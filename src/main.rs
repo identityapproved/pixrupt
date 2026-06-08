@@ -17,9 +17,9 @@ mod effects;
 mod picker;
 mod renderer;
 
+use effects::ChromaticUniforms;
 use eframe::egui;
 use eframe::egui_wgpu;
-use effects::ChromaticUniforms;
 use picker::FilePicker;
 use renderer::{ChromaticCallback, RenderResources, TextureUpload};
 
@@ -82,10 +82,7 @@ impl Pixrupt {
         // here — instead of in `Pixrupt` — is what lets the `&self` paint
         // callback reach mutable GPU state without threading it through the UI.
         let resources = RenderResources::new(&wgpu.device, wgpu.target_format);
-        wgpu.renderer
-            .write()
-            .callback_resources
-            .insert(resources);
+        wgpu.renderer.write().callback_resources.insert(resources);
 
         // Show a generated placeholder until the user loads a real image, so
         // the chromatic split is visible immediately on launch. Queued as a
@@ -154,15 +151,9 @@ impl eframe::App for Pixrupt {
                 // Sliders mutate `params` in place; the new values reach the GPU
                 // through the paint callback this same frame. Ranges are tuned
                 // for subtle (0) to heavy (max) split in UV space.
-                ui.add(
-                    egui::Slider::new(&mut self.params.offset[0], 0.0..=0.05).text("X offset"),
-                );
-                ui.add(
-                    egui::Slider::new(&mut self.params.offset[1], 0.0..=0.05).text("Y offset"),
-                );
-                ui.add(
-                    egui::Slider::new(&mut self.params.strength, 0.0..=1.0).text("Strength"),
-                );
+                ui.add(egui::Slider::new(&mut self.params.offset[0], 0.0..=0.05).text("X offset"));
+                ui.add(egui::Slider::new(&mut self.params.offset[1], 0.0..=0.05).text("Y offset"));
+                ui.add(egui::Slider::new(&mut self.params.strength, 0.0..=1.0).text("Strength"));
                 // Restore default offsets/strength.
                 if ui.button("Reset").clicked() {
                     self.params = ChromaticUniforms::default();

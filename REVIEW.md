@@ -7,6 +7,12 @@ The pre-push guard ([`.githooks/pre-push`](.githooks/pre-push)) blocks pushing a
 changed file whose box is still `[ ]` or missing. Each item links to the file, so
 `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-08 — Add rustfmt config
+
+- [ ] [`rustfmt.toml`](rustfmt.toml) — new: `max_width = 100`, `newline_style = "Unix"` (stable); `wrap_comments`, `comment_width = 80`, `format_code_in_doc_comments` (nightly-only — need `cargo +nightly fmt`, stable ignores with a warning).
+- [ ] [`src/main.rs`](src/main.rs) — reformatted by `cargo fmt` under new config (slider `ui.add(...)` calls joined to single lines, import order). No logic change.
+- [ ] [`src/renderer.rs`](src/renderer.rs) — reformatted by `cargo fmt` under new config. No logic change.
+
 ## 2026-06-08 — README: GPU/Vulkan requirements
 
 - [ ] [`README.md`](README.md) — added Requirements section: modern HW uses hardware Vulkan automatically; old HW without HW Vulkan (e.g. Bay Trail) needs Mesa lavapipe (`sudo xbps-install -S mesa-vulkan-lavapipe` on Void), software-rendered fallback; note that the GL backend is unusable (wgpu 24 EGL robust-access rejected by those drivers).

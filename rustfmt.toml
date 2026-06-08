@@ -1,0 +1,11 @@
+# rustfmt configuration for pixrupt.
+#
+# Stable options (apply to `cargo fmt`):
+max_width = 100
+newline_style = "Unix"
+
+# Comment/string wrapping. These are nightly-only rustfmt features and are
+# IGNORED by stable rustfmt — run `cargo +nightly fmt` for them to take effect.
+wrap_comments = true
+comment_width = 80
+format_code_in_doc_comments = true
