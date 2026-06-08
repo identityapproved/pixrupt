@@ -14,11 +14,13 @@
 //! callback (see the `CentralPanel` below and `renderer.rs`).
 
 mod effects;
+mod picker;
 mod renderer;
 
 use eframe::egui;
 use eframe::egui_wgpu;
 use effects::ChromaticUniforms;
+use picker::FilePicker;
 use renderer::{ChromaticCallback, RenderResources, TextureUpload};
 
 fn main() -> eframe::Result<()> {
@@ -60,15 +62,9 @@ struct Pixrupt {
     /// Last image-load error, shown as a red label in the panel. Cleared on the
     /// next successful load.
     error: Option<String>,
-    /// Whether the in-app file picker window is currently shown.
-    picker_open: bool,
-    /// Directory the picker is browsing. Persists between opens.
-    picker_dir: std::path::PathBuf,
+    /// In-app file browser (see `picker` module). Owns its own open/dir state.
+    picker: FilePicker,
 }
-
-/// Image extensions the picker lists (compared case-insensitively). Anything
-/// not in this set is hidden from the file list.
-const PICKER_EXTS: &[&str] = &["png", "jpg", "jpeg", "bmp", "gif", "webp"];
 
 impl Pixrupt {
     /// Build the app. Called by eframe once the GPU is ready. This is where the
@@ -104,99 +100,7 @@ impl Pixrupt {
                 height: h,
             }),
             error: None,
-            picker_open: false,
-            // Start the picker at $HOME, falling back to the process CWD, then
-            // "/" — so it always opens somewhere readable.
-            picker_dir: std::env::var_os("HOME")
-                .map(std::path::PathBuf::from)
-                .or_else(|| std::env::current_dir().ok())
-                .unwrap_or_else(|| std::path::PathBuf::from("/")),
-        }
-    }
-
-    /// Minimal in-app file browser drawn as an egui window. Deliberately avoids
-    /// the native rfd/XDG-portal dialog: on this Wayland/lavapipe box the portal
-    /// path is flaky, so we browse the filesystem directly with `std::fs`.
-    ///
-    /// egui is immediate-mode, so this whole window is rebuilt every frame while
-    /// open. Clicks can't borrow `self` mutably from inside the closure (the
-    /// closure already borrows `self.picker_dir`), so the chosen action is
-    /// stashed in locals (`go` / `chosen`) and applied *after* the closure ends.
-    fn show_picker(&mut self, ctx: &egui::Context) {
-        if !self.picker_open {
-            return;
-        }
-        // `open` is bound to the window's close (X) button by `.open(&mut open)`.
-        let mut open = true;
-        // Deferred actions, applied after the UI closure releases its borrows:
-        let mut go: Option<std::path::PathBuf> = None; // navigate into this dir
-        let mut chosen: Option<std::path::PathBuf> = None; // load this file
-        egui::Window::new("Load image")
-            .open(&mut open)
-            .resizable(true)
-            .default_size([460.0, 360.0])
-            .show(ctx, |ui| {
-                // Current path breadcrumb.
-                ui.label(self.picker_dir.display().to_string());
-                ui.separator();
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    // "Up one level" entry, unless already at the filesystem root.
-                    if let Some(parent) = self.picker_dir.parent() {
-                        if ui.button("../").clicked() {
-                            go = Some(parent.to_path_buf());
-                        }
-                    }
-                    // Scan the current directory once, splitting entries into
-                    // sub-directories and image files (everything else dropped).
-                    let mut dirs = Vec::new();
-                    let mut files = Vec::new();
-                    if let Ok(rd) = std::fs::read_dir(&self.picker_dir) {
-                        for entry in rd.flatten() {
-                            let p = entry.path();
-                            let name = entry.file_name().to_string_lossy().into_owned();
-                            if name.starts_with('.') {
-                                continue; // skip dotfiles/dotdirs
-                            }
-                            if p.is_dir() {
-                                dirs.push((name, p));
-                            } else if p
-                                .extension()
-                                .and_then(|e| e.to_str())
-                                .map(|e| PICKER_EXTS.contains(&e.to_lowercase().as_str()))
-                                .unwrap_or(false)
-                            {
-                                // Keep only files with a known image extension.
-                                files.push((name, p));
-                            }
-                        }
-                    }
-                    // Case-insensitive alpha sort; dirs first, then files.
-                    dirs.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
-                    files.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
-                    for (name, p) in dirs {
-                        // Trailing "/" marks a directory; click navigates in.
-                        if ui.button(format!("{name}/")).clicked() {
-                            go = Some(p);
-                        }
-                    }
-                    for (name, p) in files {
-                        // Click loads the image and closes the picker (below).
-                        if ui.button(name).clicked() {
-                            chosen = Some(p);
-                        }
-                    }
-                });
-            });
-        // Apply deferred actions now that the closure's borrows are released.
-        if let Some(dir) = go {
-            self.picker_dir = dir;
-        }
-        if let Some(path) = chosen {
-            self.load_image(path);
-            self.picker_open = false;
-        } else if !open {
-            // Window's X button was pressed without a selection.
-            self.picker_open = false;
+            picker: FilePicker::new(),
         }
     }
 
@@ -239,7 +143,7 @@ impl eframe::App for Pixrupt {
                 ui.separator();
                 // Open the in-app file browser (drawn later, after panels).
                 if ui.button("Load image…").clicked() {
-                    self.picker_open = true;
+                    self.picker.open();
                 }
                 // Surface the last load failure, if any.
                 if let Some(err) = &self.error {
@@ -297,7 +201,10 @@ impl eframe::App for Pixrupt {
             ));
         });
 
-        // Draw the file picker window last so it floats above the panels.
-        self.show_picker(ctx);
+        // Draw the file picker window last so it floats above the panels. It
+        // returns the chosen path on the frame a file is clicked.
+        if let Some(path) = self.picker.show(ctx) {
+            self.load_image(path);
+        }
     }
 }

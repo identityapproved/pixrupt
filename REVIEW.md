@@ -7,6 +7,15 @@ The pre-push guard ([`.githooks/pre-push`](.githooks/pre-push)) blocks pushing a
 changed file whose box is still `[ ]` or missing. Each item links to the file, so
 `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-08 — README: GPU/Vulkan requirements
+
+- [ ] [`README.md`](README.md) — added Requirements section: modern HW uses hardware Vulkan automatically; old HW without HW Vulkan (e.g. Bay Trail) needs Mesa lavapipe (`sudo xbps-install -S mesa-vulkan-lavapipe` on Void), software-rendered fallback; note that the GL backend is unusable (wgpu 24 EGL robust-access rejected by those drivers).
+
+## 2026-06-08 — Extract file picker into its own module
+
+- [ ] [`src/picker.rs`](src/picker.rs) — new module: `FilePicker` struct (owns `open` flag + browsed `dir`), `new`/`open`/`show`. `show` renders the egui window and returns `Option<PathBuf>` (the chosen file this frame); moved `PICKER_EXTS`, dir scan/sort, and the deferred-action borrow pattern here from `main.rs`. No behavior change.
+- [ ] [`src/main.rs`](src/main.rs) — `mod picker; use picker::FilePicker;`. Replaced `picker_open`/`picker_dir` fields + inline `show_picker`/`PICKER_EXTS` with a single `picker: FilePicker`. Button calls `self.picker.open()`; `update` calls `self.picker.show(ctx)` and loads any returned path. Builds clean.
+
 ## 2026-06-07 — Document main.rs
 
 - [ ] [`src/main.rs`](src/main.rs) — added module-level doc comment (eframe ownership model, module split) and detailed inline comments across `Pixrupt`, `new` (type-map stash rationale), `show_picker` (immediate-mode deferred-action pattern, dir scan/sort), `load_image` (CPU-decode vs deferred GPU-upload split), and `update` (panels, aspect-fit math, paint callback). Comments only — no logic change; builds clean.
