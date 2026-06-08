@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-08 — Roadmap (brand-clean, generic naming) (branch `docs/roadmap`)
+
+Distilled the research notes into an own-voice roadmap; removed all third-party product/brand references and proprietary/trademarked effect names so there's no legal exposure. (The raw research artifact `compass_artifact_*.md` was deleted from the repo, not committed.)
+
+- [ ] [`ROADMAP.md`](ROADMAP.md) — new: phased plan v0.2 → v1.0 + beyond, aligned to current state (v0.1 + drag/cyclic/multi-format export done). Generic effect names only (channel shift, block displace, pixel sort, halftone, dither, threshold, analog tape, directional smear, heightfield 3D, gradient map, edge detect, byte corruption, ASCII/emoji mosaic, …). Design principles, dependency graph, explicit out-of-scope (video/AI/AR/segmentation/cloud/paywall).
+- [ ] [`CLAUDE.md`](CLAUDE.md) — Status refreshed: v0.1 milestone complete + extras; points to `ROADMAP.md` for the phased plan; fixed stale `rfd`/portal note (now in-app `egui` browser).
+
 ## 2026-06-08 — Step 7: README (branch `docs/readme`)
 
 - [ ] [`README.md`](README.md) — expanded from stub: description, Features, Build & run, Usage, kept Requirements, Roadmap, Contributing, License. No screenshot/sample assets until v1.0.

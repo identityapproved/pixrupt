@@ -21,10 +21,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-In progress. The full intended architecture lives in the build plan (`PLAN.md`). The first milestone is a single binary that loads an image, renders it on a wgpu canvas, applies a chromatic-aberration WGSL shader driven by egui sliders live, and saves the glitched result to PNG. Implementation follows `PLAN.md`'s 7-step order.
+The v0.1 milestone (`PLAN.md`'s 7-step order) is **complete**: load image → wgpu canvas → chromatic-aberration WGSL effect → live egui sliders → export. Extras shipped on top: drag-to-manipulate (`effects::CanvasDrag`), cyclic-edge toggle, and multi-format export (PNG/JPEG/BMP/GIF) at native resolution.
 
-**Done:** step 1 — scaffold (`Cargo.toml`, `src/main.rs`), empty eframe window on the wgpu backend.
-**Next:** step 2 — `effects.rs` (`ChromaticUniforms`) + left side-panel sliders.
+The post-milestone phased plan (v0.2 → v1.0 and beyond) lives in [`ROADMAP.md`](ROADMAP.md). `PLAN.md` remains the detailed spec for the v0.1 milestone.
+
+**Next:** v0.2 — introduce the `Effect` trait abstraction + channel/color effects (see `ROADMAP.md`).
 
 Dev-machine note: the build laptop (Bay Trail Atom, Void) has no usable hardware Vulkan and wgpu's GL backend is broken on its driver, so it runs on Mesa lavapipe software Vulkan (`mesa-vulkan-lavapipe`). See project memory `gpu-backend-bay-trail`.
 
@@ -34,7 +35,7 @@ Dev-machine note: the build laptop (Bay Trail Atom, Void) has no usable hardware
 cargo run --release
 ```
 
-Targets Linux/Wayland natively, falls back to X11 (winit defaults). Needs a working Vulkan driver (Mesa for AMD). `rfd` file dialogs use the XDG desktop portal on Wayland.
+Targets Linux/Wayland natively, falls back to X11 (winit defaults). Needs a working Vulkan driver (Mesa for AMD). File load/save use an in-app `egui` browser (`src/picker.rs`), not a native portal dialog.
 
 ```bash
 cargo build          # debug build
