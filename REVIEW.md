@@ -6,6 +6,16 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-08 — Cyclic/infinite drag (wrap + repeat sampler) (branch `feat/ui-canvas-mouse-drag`)
+
+Drag offset no longer hits a wall: the sampler wraps and the offset cycles (period 1.0), so dragging is effectively infinite and seamless.
+
+- [ ] [`shaders/chromatic.wgsl`](shaders/chromatic.wgsl) — removed the `clamp(uv ± d, 0, 1)` on the R/B sample coords; samples raw `uv ± d` so the Repeat sampler wraps (cyclic) instead of edge-smearing.
+- [ ] [`src/renderer.rs`](src/renderer.rs) — sampler address mode `ClampToEdge` → `Repeat` (u/v/w).
+- [ ] [`src/effects.rs`](src/effects.rs) — `CanvasDrag::drag` now wraps each offset component into `(-0.5, 0.5]` via new `wrap_unit` (period 1.0) instead of clamping; const `CHROMATIC_OFFSET_LIMIT` (0.05) → `CHROMATIC_OFFSET_RANGE` (0.5, one full period).
+- [ ] [`src/main.rs`](src/main.rs) — slider range uses `CHROMATIC_OFFSET_RANGE` (±0.5, one period).
+- [ ] [`CLAUDE.md`](CLAUDE.md) — sampler note updated: repeat address mode + shader must not clamp coords.
+
 ## 2026-06-08 — Mouse drag on canvas to manipulate effects (branch `feat/ui-canvas-mouse-drag`)
 
 Major feature: the image canvas is now a direct-manipulation surface. Built as a reusable extension point for all future effects, wired up for chromatic aberration first.

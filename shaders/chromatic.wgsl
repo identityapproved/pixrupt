@@ -34,9 +34,12 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> VsOut {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let d = u.offset * u.strength;
-    let r = textureSample(tex, samp, clamp(in.uv + d, vec2<f32>(0.0), vec2<f32>(1.0))).r;
+    // No coordinate clamp: the sampler uses Repeat address mode, so shifted
+    // samples wrap around the image (cyclic glitch) instead of smearing the
+    // edge. This is what lets the drag offset go arbitrarily far.
+    let r = textureSample(tex, samp, in.uv + d).r;
     let g = textureSample(tex, samp, in.uv).g;
-    let b = textureSample(tex, samp, clamp(in.uv - d, vec2<f32>(0.0), vec2<f32>(1.0))).b;
+    let b = textureSample(tex, samp, in.uv - d).b;
     let a = textureSample(tex, samp, in.uv).a;
     return vec4<f32>(r, g, b, a);
 }

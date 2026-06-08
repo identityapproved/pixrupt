@@ -12,9 +12,18 @@ pub trait CanvasDrag {
     fn drag(&mut self, du: f32, dv: f32);
 }
 
-/// Maximum magnitude of each chromatic offset component (UV space). Shared by
-/// the sliders and the drag clamp so both agree on the range.
-pub const CHROMATIC_OFFSET_LIMIT: f32 = 0.05;
+/// Half-range of each chromatic offset slider (UV space). The sampler repeats
+/// with period 1.0, so every distinct split lives in `[-0.5, 0.5]`; the slider
+/// spans exactly one period. Drag is not bounded by this — it wraps (see
+/// [`wrap_unit`]).
+pub const CHROMATIC_OFFSET_RANGE: f32 = 0.5;
+
+/// Wrap a UV offset into `(-0.5, 0.5]` (period 1.0). Because the texture
+/// sampler repeats, an offset and `offset + 1.0` are visually identical, so
+/// wrapping lets a drag accumulate forever without a hard wall or float drift.
+fn wrap_unit(v: f32) -> f32 {
+    v - (v + 0.5).floor()
+}
 
 /// Uniforms for the chromatic-aberration effect.
 ///
@@ -23,7 +32,7 @@ pub const CHROMATIC_OFFSET_LIMIT: f32 = 0.05;
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct ChromaticUniforms {
-    /// x/y RGB split offset in UV space (~0.0..0.05).
+    /// x/y RGB split offset in UV space.
     pub offset: [f32; 2],
     /// Overall multiplier (0.0..1.0).
     pub strength: f32,
@@ -42,11 +51,11 @@ impl Default for ChromaticUniforms {
 }
 
 impl CanvasDrag for ChromaticUniforms {
-    /// Dragging on the image pushes the RGB-split offset, clamped to
-    /// [`CHROMATIC_OFFSET_LIMIT`] on each axis (same range as the sliders).
+    /// Dragging on the image pushes the RGB-split offset. The offset wraps
+    /// (period 1.0) rather than clamping, so the drag is effectively infinite
+    /// and cycles through the image seamlessly.
     fn drag(&mut self, du: f32, dv: f32) {
-        let lim = CHROMATIC_OFFSET_LIMIT;
-        self.offset[0] = (self.offset[0] + du).clamp(-lim, lim);
-        self.offset[1] = (self.offset[1] + dv).clamp(-lim, lim);
+        self.offset[0] = wrap_unit(self.offset[0] + du);
+        self.offset[1] = wrap_unit(self.offset[1] + dv);
     }
 }

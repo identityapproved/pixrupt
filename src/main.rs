@@ -17,7 +17,7 @@ mod effects;
 mod picker;
 mod renderer;
 
-use effects::{CanvasDrag, ChromaticUniforms, CHROMATIC_OFFSET_LIMIT};
+use effects::{CanvasDrag, ChromaticUniforms, CHROMATIC_OFFSET_RANGE};
 use eframe::egui;
 use eframe::egui_wgpu;
 use picker::{FilePicker, SaveDialog};
@@ -252,11 +252,11 @@ impl eframe::App for Pixrupt {
                 ui.label("Chromatic aberration");
                 ui.label("Drag on the image to move the split.");
                 // Sliders mutate `params` in place; the new values reach the GPU
-                // through the paint callback this same frame. Symmetric range so
-                // a drag in any direction stays in sync with the sliders.
-                let lim = CHROMATIC_OFFSET_LIMIT;
-                ui.add(egui::Slider::new(&mut self.params.offset[0], -lim..=lim).text("X offset"));
-                ui.add(egui::Slider::new(&mut self.params.offset[1], -lim..=lim).text("Y offset"));
+                // through the paint callback this same frame. Range spans one
+                // full repeat period; drag wraps and can exceed it momentarily.
+                let r = CHROMATIC_OFFSET_RANGE;
+                ui.add(egui::Slider::new(&mut self.params.offset[0], -r..=r).text("X offset"));
+                ui.add(egui::Slider::new(&mut self.params.offset[1], -r..=r).text("Y offset"));
                 ui.add(egui::Slider::new(&mut self.params.strength, 0.0..=1.0).text("Strength"));
                 // Restore default offsets/strength.
                 if ui.button("Reset").clicked() {

@@ -61,7 +61,7 @@ Key design points:
 - **Direct manipulation (mouse) is an effect concern, not canvas-specific.** The central canvas senses drags and forwards a resolution-normalized delta (`du`/`dv`, 1.0 == full image) to the active effect via the `effects::CanvasDrag` trait. Each effect decides what a drag means (chromatic: push the RGB-split offset; future effects: move a center, rotate, etc.). The canvas code stays generic — adding drag support to a new effect = `impl CanvasDrag`, not touching `main.rs`'s canvas routing.
 - Pipeline resources are built once and stashed in `wgpu_render_state.renderer.write().callback_resources` (egui's type-map).
 - **Fullscreen triangle**: no vertex/index buffers — the vertex shader emits 3 verts from `@builtin(vertex_index)` and computes UVs from clip position (flip Y).
-- Bind group layout: binding 0 = uniform buffer, binding 1 = `texture_2d<f32>`, binding 2 = sampler (filtering, clamp-to-edge). Target = egui surface format, no depth, no blend.
+- Bind group layout: binding 0 = uniform buffer, binding 1 = `texture_2d<f32>`, binding 2 = sampler (filtering, **repeat** address mode so large effect offsets wrap/cycle rather than smear the edge — the shader must not clamp sample coords). Target = egui surface format, no depth, no blend.
 - **Uniform structs must match the WGSL struct layout exactly** — pad to 16-byte (vec4-friendly) alignment.
 - **PNG save** renders the effect to an offscreen texture at native image resolution, then `copy_texture_to_buffer` → map → encode. Gotcha: `bytes_per_row` must be padded to a multiple of 256; strip the padding when copying rows into the final image buffer.
 

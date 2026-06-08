@@ -132,9 +132,11 @@ impl RenderResources {
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("pixrupt.sampler"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            // Repeat so effect offsets that push past the image edge wrap around
+            // (cyclic glitch) rather than smearing the border pixel.
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
