@@ -18,7 +18,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Merging:** open a Forgejo merge request into `main` (solo: a local `git merge --no-ff <branch>` is fine). Delete the branch after merge. Keep branches short-lived to limit drift.
 - **Commits:** imperative subject ("Add…", "Fix…"); sign off every commit (`git commit -s`) per the [CLA](CLA.md). Stage by path, never `git add .`.
 - **`REVIEW.md` across branches:** each branch appends its own dated section at the top of `REVIEW.md`. Because every branch edits that same top region, expect merge conflicts there — resolve by keeping **all** sections (it is append-only); merge branches promptly to minimise this.
-- The pre-push guard runs on every push regardless of branch: check the relevant `REVIEW.md` boxes (`[ ]` → `[x]`) before pushing, or bypass with `git push --no-verify`.
 
 ## Status
 

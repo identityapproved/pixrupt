@@ -20,7 +20,7 @@ mod renderer;
 use effects::ChromaticUniforms;
 use eframe::egui;
 use eframe::egui_wgpu;
-use picker::FilePicker;
+use picker::{FilePicker, SaveDialog};
 use renderer::{ChromaticCallback, RenderResources, TextureUpload};
 
 fn main() -> eframe::Result<()> {
@@ -62,8 +62,38 @@ struct Pixrupt {
     /// Last image-load error, shown as a red label in the panel. Cleared on the
     /// next successful load.
     error: Option<String>,
+    /// Extension of the currently-loaded image (lowercased, no dot). Used as the
+    /// default output format so a save preserves the source extension. `"png"`
+    /// for the startup placeholder.
+    source_ext: String,
     /// In-app file browser (see `picker` module). Owns its own open/dir state.
     picker: FilePicker,
+    /// In-app "Save image" dialog. Owns its own open/dir/filename state.
+    save_dialog: SaveDialog,
+}
+
+/// Compact UTC timestamp `YYYYMMDD-HHMMSS` for default output file names.
+/// Pure std (no chrono): civil date derived from the Unix epoch via Howard
+/// Hinnant's algorithm.
+fn timestamp() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let (days, rem) = ((secs / 86_400) as i64, secs % 86_400);
+    let (hh, mm, ss) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    // days since 1970-01-01 -> civil (year, month, day), UTC.
+    let z = days + 719_468;
+    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}{m:02}{d:02}-{hh:02}{mm:02}{ss:02}")
 }
 
 impl Pixrupt {
@@ -97,7 +127,56 @@ impl Pixrupt {
                 height: h,
             }),
             error: None,
+            source_ext: "png".to_string(),
             picker: FilePicker::new(),
+            save_dialog: SaveDialog::new(),
+        }
+    }
+
+    /// Render the current image+effect at the original resolution and write it
+    /// to `path`. The output format is chosen from `path`'s extension (png, jpg,
+    /// bmp, …); the `image` crate encodes accordingly. Errors are surfaced in
+    /// the UI rather than panicking.
+    fn save_image(&mut self, path: std::path::PathBuf, frame: &eframe::Frame) {
+        let Some(rs) = frame.wgpu_render_state() else {
+            self.error = Some("Save failed: no wgpu render state".to_string());
+            return;
+        };
+        let [w, h] = self.image_size;
+
+        // Render + read back under the renderer read-lock, then release it
+        // before touching the filesystem.
+        let rgba = {
+            let renderer = rs.renderer.read();
+            let Some(res) = renderer.callback_resources.get::<RenderResources>() else {
+                self.error = Some("Save failed: renderer not initialized".to_string());
+                return;
+            };
+            match res.render_to_rgba(&rs.device, &rs.queue, w, h, self.params) {
+                Ok(rgba) => rgba,
+                Err(e) => {
+                    self.error = Some(format!("Save failed: {e}"));
+                    return;
+                }
+            }
+        };
+
+        // Format follows the file extension. JPEG has no alpha channel, so drop
+        // it; all other supported formats take RGBA directly.
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_lowercase())
+            .unwrap_or_default();
+        let result = if matches!(ext.as_str(), "jpg" | "jpeg") {
+            let rgb: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+            image::save_buffer(&path, &rgb, w, h, image::ExtendedColorType::Rgb8)
+        } else {
+            image::save_buffer(&path, &rgba, w, h, image::ExtendedColorType::Rgba8)
+        };
+        match result {
+            Ok(()) => self.error = None,
+            Err(e) => self.error = Some(format!("Save failed: {e}")),
         }
     }
 
@@ -114,6 +193,13 @@ impl Pixrupt {
                 let rgba = img.to_rgba8();
                 let (w, h) = rgba.dimensions();
                 self.image_size = [w, h];
+                // Remember the source extension as the default save format.
+                self.source_ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_lowercase())
+                    .filter(|e| !e.is_empty())
+                    .unwrap_or_else(|| "png".to_string());
                 self.pending_upload = Some(TextureUpload {
                     rgba: rgba.into_raw(),
                     width: w,
@@ -130,7 +216,7 @@ impl eframe::App for Pixrupt {
     /// Build the entire UI for one frame. eframe calls this on every repaint;
     /// because egui is immediate-mode, the panels/widgets are re-emitted each
     /// time and reflect the current `self` state.
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // Left column: all controls.
         egui::SidePanel::left("controls")
             .resizable(false)
@@ -138,11 +224,19 @@ impl eframe::App for Pixrupt {
             .show(ctx, |ui| {
                 ui.heading("pixrupt");
                 ui.separator();
-                // Open the in-app file browser (drawn later, after panels).
-                if ui.button("Load image…").clicked() {
-                    self.picker.open();
-                }
-                // Surface the last load failure, if any.
+                // Open the in-app browsers (drawn later, after panels).
+                ui.horizontal(|ui| {
+                    if ui.button("Load image…").clicked() {
+                        self.picker.open();
+                    }
+                    if ui.button("Save image…").clicked() {
+                        // Default name: pixrupt_<UTC timestamp>.<source ext>,
+                        // preserving the loaded image's extension/format.
+                        let name = format!("pixrupt_{}.{}", timestamp(), self.source_ext);
+                        self.save_dialog.open(name, self.source_ext.clone());
+                    }
+                });
+                // Surface the last load/save failure, if any.
                 if let Some(err) = &self.error {
                     ui.colored_label(egui::Color32::RED, err);
                 }
@@ -192,10 +286,13 @@ impl eframe::App for Pixrupt {
             ));
         });
 
-        // Draw the file picker window last so it floats above the panels. It
-        // returns the chosen path on the frame a file is clicked.
+        // Draw the dialog windows last so they float above the panels. Each
+        // returns a path on the frame its action button is clicked.
         if let Some(path) = self.picker.show(ctx) {
             self.load_image(path);
+        }
+        if let Some(path) = self.save_dialog.show(ctx) {
+            self.save_image(path, frame);
         }
     }
 }
