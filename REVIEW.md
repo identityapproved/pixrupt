@@ -7,66 +7,70 @@ The pre-push guard ([`.githooks/pre-push`](.githooks/pre-push)) blocks pushing a
 changed file whose box is still `[ ]` or missing. Each item links to the file, so
 `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-08 — Document branching & workflow
+
+- [ ] [`CLAUDE.md`](CLAUDE.md) — new "Branching & workflow" section: `main` is integration-only (must build + clippy-clean, no direct feature commits); all work on short-lived topic branches named `<type>/<area>-<slug>` (types feat/fix/refactor/perf/docs/chore/test; areas effects/renderer/shaders/ui/io/build/meta) with examples; merge via Forgejo MR or local `--no-ff`, delete after; sign-off commits; `REVIEW.md` top-region merge-conflict guidance (keep all sections); guard/box reminder. Governance-only files may bypass branching.
+
 ## 2026-06-08 — Switch DCO → CLA (solo project, retain relicensing control)
 
 License unchanged (GPL-3.0-or-later). Replaced the inbound-contribution process: DCO (which forbids relicensing) → a CLA that grants the maintainer the right to relicense, so a solo author keeps full licensing control.
 
-- [ ] [`CLA.md`](CLA.md) — new: Individual CLA, adapted from Apache ICLA v2.0 (license-grant style — contributor retains copyright). Broad copyright + patent license to the Project Owner, explicit right to relicense/dual-license (GPL/other OSS/proprietary), third-party-material clause, AS-IS. Top-of-file unvetted-template disclaimer (lawyer review before commercial use). Acceptance is manual via a statement in the first merge-request description (no Forgejo CLA bot) — not a `Signed-off-by` trailer.
-- [ ] [`CONTRIBUTING.md`](CONTRIBUTING.md) — rewritten: solo project, external contributions not solicited / accepted only by invitation, bug reports via issues; CLA (not DCO) covers any accepted code, agreed by acknowledging it in the first merge-request description (Forgejo terminology, no sign-off).
-- [ ] [`DCO`](DCO) — deleted (replaced by CLA).
-- [ ] [`README.md`](README.md) — Contributing section reworded: solo project, points at CLA instead of DCO sign-off.
-- [ ] [`.githooks/pre-push`](.githooks/pre-push) — exempt-paths list `DCO` → `CLA.md`.
+- [x] [`CLA.md`](CLA.md) — new: Individual CLA, adapted from Apache ICLA v2.0 (license-grant style — contributor retains copyright). Broad copyright + patent license to the Project Owner, explicit right to relicense/dual-license (GPL/other OSS/proprietary), third-party-material clause, AS-IS. Top-of-file unvetted-template disclaimer (lawyer review before commercial use). Acceptance is manual via a statement in the first merge-request description (no Forgejo CLA bot) — not a `Signed-off-by` trailer.
+- [x] [`CONTRIBUTING.md`](CONTRIBUTING.md) — rewritten: solo project, external contributions not solicited / accepted only by invitation, bug reports via issues; CLA (not DCO) covers any accepted code, agreed by acknowledging it in the first merge-request description (Forgejo terminology, no sign-off).
+- [x] [`DCO`](DCO) — deleted (replaced by CLA).
+- [x] [`README.md`](README.md) — Contributing section reworded: solo project, points at CLA instead of DCO sign-off.
+- [x] [`.githooks/pre-push`](.githooks/pre-push) — exempt-paths list `DCO` → `CLA.md`.
 
 ## 2026-06-08 — Clippy fixes
 
-- [ ] [`src/picker.rs`](src/picker.rs) — `clippy::unnecessary_sort_by`: `sort_by(|a,b| a.0.to_lowercase().cmp(&b.0.to_lowercase()))` → `sort_by_key(|a| a.0.to_lowercase())` for both `dirs` and `files`.
-- [ ] [`src/main.rs`](src/main.rs) — `clippy::doc_overindented_list_items`: dedented the wrapped continuation line of the module-doc "this file" bullet to 4 spaces. Clippy now clean.
+- [x] [`src/picker.rs`](src/picker.rs) — `clippy::unnecessary_sort_by`: `sort_by(|a,b| a.0.to_lowercase().cmp(&b.0.to_lowercase()))` → `sort_by_key(|a| a.0.to_lowercase())` for both `dirs` and `files`.
+- [x] [`src/main.rs`](src/main.rs) — `clippy::doc_overindented_list_items`: dedented the wrapped continuation line of the module-doc "this file" bullet to 4 spaces. Clippy now clean.
 
 ## 2026-06-08 — Add rustfmt config
 
-- [ ] [`rustfmt.toml`](rustfmt.toml) — new: `max_width = 100`, `newline_style = "Unix"` (stable); `wrap_comments`, `comment_width = 80`, `format_code_in_doc_comments` (nightly-only — need `cargo +nightly fmt`, stable ignores with a warning).
-- [ ] [`src/main.rs`](src/main.rs) — reformatted by `cargo fmt` under new config (slider `ui.add(...)` calls joined to single lines, import order). No logic change.
-- [ ] [`src/renderer.rs`](src/renderer.rs) — reformatted by `cargo fmt` under new config. No logic change.
+- [x] [`rustfmt.toml`](rustfmt.toml) — new: `max_width = 100`, `newline_style = "Unix"` (stable); `wrap_comments`, `comment_width = 80`, `format_code_in_doc_comments` (nightly-only — need `cargo +nightly fmt`, stable ignores with a warning).
+- [x] [`src/main.rs`](src/main.rs) — reformatted by `cargo fmt` under new config (slider `ui.add(...)` calls joined to single lines, import order). No logic change.
+- [x] [`src/renderer.rs`](src/renderer.rs) — reformatted by `cargo fmt` under new config. No logic change.
 
 ## 2026-06-08 — README: GPU/Vulkan requirements
 
-- [ ] [`README.md`](README.md) — added Requirements section: modern HW uses hardware Vulkan automatically; old HW without HW Vulkan (e.g. Bay Trail) needs Mesa lavapipe (`sudo xbps-install -S mesa-vulkan-lavapipe` on Void), software-rendered fallback; note that the GL backend is unusable (wgpu 24 EGL robust-access rejected by those drivers).
+- [x] [`README.md`](README.md) — added Requirements section: modern HW uses hardware Vulkan automatically; old HW without HW Vulkan (e.g. Bay Trail) needs Mesa lavapipe (`sudo xbps-install -S mesa-vulkan-lavapipe` on Void), software-rendered fallback; note that the GL backend is unusable (wgpu 24 EGL robust-access rejected by those drivers).
 
 ## 2026-06-08 — Extract file picker into its own module
 
-- [ ] [`src/picker.rs`](src/picker.rs) — new module: `FilePicker` struct (owns `open` flag + browsed `dir`), `new`/`open`/`show`. `show` renders the egui window and returns `Option<PathBuf>` (the chosen file this frame); moved `PICKER_EXTS`, dir scan/sort, and the deferred-action borrow pattern here from `main.rs`. No behavior change.
-- [ ] [`src/main.rs`](src/main.rs) — `mod picker; use picker::FilePicker;`. Replaced `picker_open`/`picker_dir` fields + inline `show_picker`/`PICKER_EXTS` with a single `picker: FilePicker`. Button calls `self.picker.open()`; `update` calls `self.picker.show(ctx)` and loads any returned path. Builds clean.
+- [x] [`src/picker.rs`](src/picker.rs) — new module: `FilePicker` struct (owns `open` flag + browsed `dir`), `new`/`open`/`show`. `show` renders the egui window and returns `Option<PathBuf>` (the chosen file this frame); moved `PICKER_EXTS`, dir scan/sort, and the deferred-action borrow pattern here from `main.rs`. No behavior change.
+- [x] [`src/main.rs`](src/main.rs) — `mod picker; use picker::FilePicker;`. Replaced `picker_open`/`picker_dir` fields + inline `show_picker`/`PICKER_EXTS` with a single `picker: FilePicker`. Button calls `self.picker.open()`; `update` calls `self.picker.show(ctx)` and loads any returned path. Builds clean.
 
 ## 2026-06-07 — Document main.rs
 
-- [ ] [`src/main.rs`](src/main.rs) — added module-level doc comment (eframe ownership model, module split) and detailed inline comments across `Pixrupt`, `new` (type-map stash rationale), `show_picker` (immediate-mode deferred-action pattern, dir scan/sort), `load_image` (CPU-decode vs deferred GPU-upload split), and `update` (panels, aspect-fit math, paint callback). Comments only — no logic change; builds clean.
+- [x] [`src/main.rs`](src/main.rs) — added module-level doc comment (eframe ownership model, module split) and detailed inline comments across `Pixrupt`, `new` (type-map stash rationale), `show_picker` (immediate-mode deferred-action pattern, dir scan/sort), `load_image` (CPU-decode vs deferred GPU-upload split), and `update` (panels, aspect-fit math, paint callback). Comments only — no logic change; builds clean.
 
 ## 2026-06-07 — Replace rfd with in-app egui file picker
 
-- [ ] [`src/main.rs`](src/main.rs) — dropped `rfd::FileDialog` (xdg-portal FileChooser unimplemented on this wlroots/dwl session — only wlr portal backend installed, no FileChooser impl, so `pick_file()` returned `None` and nothing opened). Added a minimal in-app picker: `picker_open`/`picker_dir` state, `PICKER_EXTS`, `show_picker()` renders an `egui::Window` browsing dirs (`../`, sorted subdirs) + image files via `std::fs::read_dir`, hidden entries skipped; clicking a file calls `load_image` and closes. Zero new deps. Builds clean.
-- [ ] [`Cargo.toml`](Cargo.toml) — removed `rfd = "0.15"` dependency.
+- [x] [`src/main.rs`](src/main.rs) — dropped `rfd::FileDialog` (xdg-portal FileChooser unimplemented on this wlroots/dwl session — only wlr portal backend installed, no FileChooser impl, so `pick_file()` returned `None` and nothing opened). Added a minimal in-app picker: `picker_open`/`picker_dir` state, `PICKER_EXTS`, `show_picker()` renders an `egui::Window` browsing dirs (`../`, sorted subdirs) + image files via `std::fs::read_dir`, hidden entries skipped; clicking a file calls `load_image` and closes. Zero new deps. Builds clean.
+- [x] [`Cargo.toml`](Cargo.toml) — removed `rfd = "0.15"` dependency.
 
 ## 2026-06-06 — Step 5: load image via file dialog
 
-- [ ] [`src/main.rs`](src/main.rs) — "Load image…" button opens `rfd::FileDialog` (png/jpg/jpeg/bmp/gif/webp), decodes via `image::open` → RGBA8, updates `image_size` + queues `pending_upload` for next-frame GPU reload; decode errors shown as a red panel label (`error` field). Builds clean.
+- [x] [`src/main.rs`](src/main.rs) — "Load image…" button opens `rfd::FileDialog` (png/jpg/jpeg/bmp/gif/webp), decodes via `image::open` → RGBA8, updates `image_size` + queues `pending_upload` for next-frame GPU reload; decode errors shown as a red panel label (`error` field). Builds clean.
 
 ## 2026-06-06 — Step 3+4: wgpu canvas + chromatic shader
 
-- [ ] [`shaders/chromatic.wgsl`](shaders/chromatic.wgsl) — fullscreen-triangle vertex shader (3 verts from `vertex_index`, Y-flipped UVs) + chromatic-aberration fragment (R/+offset, G/center, B/-offset, scaled by strength, clamped).
-- [ ] [`src/renderer.rs`](src/renderer.rs) — new module: `RenderResources` (pipeline, bind group layout [uniform/texture/sampler], clamp+linear sampler, uniform buffer); `TextureUpload`; `ChromaticCallback` impl `CallbackTrait` (`prepare` writes uniforms + uploads pending image, `paint` binds + draws 3 verts); `default_image` gradient+checker placeholder.
-- [ ] [`src/main.rs`](src/main.rs) — `mod renderer`; `Pixrupt::new(cc)` builds resources into `callback_resources`; central panel aspect-fits a rect and adds the `egui_wgpu::Callback`; sliders drive `params` live. Builds clean.
+- [x] [`shaders/chromatic.wgsl`](shaders/chromatic.wgsl) — fullscreen-triangle vertex shader (3 verts from `vertex_index`, Y-flipped UVs) + chromatic-aberration fragment (R/+offset, G/center, B/-offset, scaled by strength, clamped).
+- [x] [`src/renderer.rs`](src/renderer.rs) — new module: `RenderResources` (pipeline, bind group layout [uniform/texture/sampler], clamp+linear sampler, uniform buffer); `TextureUpload`; `ChromaticCallback` impl `CallbackTrait` (`prepare` writes uniforms + uploads pending image, `paint` binds + draws 3 verts); `default_image` gradient+checker placeholder.
+- [x] [`src/main.rs`](src/main.rs) — `mod renderer`; `Pixrupt::new(cc)` builds resources into `callback_resources`; central panel aspect-fits a rect and adds the `egui_wgpu::Callback`; sliders drive `params` live. Builds clean.
 
 ## 2026-06-06 — Step 2: effect params + side-panel sliders
 
-- [ ] [`src/effects.rs`](src/effects.rs) — new module: `ChromaticUniforms` (`#[repr(C)]`, `Pod`/`Zeroable`, 16-byte padded) + `Default` (offset `[0.005, 0.0]`, strength `1.0`).
-- [ ] [`src/main.rs`](src/main.rs) — `mod effects`; app holds `params: ChromaticUniforms`; left `SidePanel` with X/Y offset + strength sliders and a Reset button; central panel prints live values (no GPU yet). Compiles clean.
+- [x] [`src/effects.rs`](src/effects.rs) — new module: `ChromaticUniforms` (`#[repr(C)]`, `Pod`/`Zeroable`, 16-byte padded) + `Default` (offset `[0.005, 0.0]`, strength `1.0`).
+- [x] [`src/main.rs`](src/main.rs) — `mod effects`; app holds `params: ChromaticUniforms`; left `SidePanel` with X/Y offset + strength sliders and a Reset button; central panel prints live values (no GPU yet). Compiles clean.
 
 ## 2026-06-04 — Step 1: scaffold + empty eframe window
 
-- [ ] [`Cargo.toml`](Cargo.toml) — package metadata + `license = "GPL-3.0-or-later"`; pinned dep set (eframe/egui/egui-wgpu 0.31, wgpu 24, image 0.25, rfd 0.15, bytemuck 1, pollster 0.4, anyhow 1). wgpu features `angle`(→gles) + `vulkan-portability`(→vulkan) added: default build compiled only dx12/metal/webgpu → no Linux backend → `NoSuitableAdapterFound`. Note: GL still unusable on this Bay Trail laptop (wgpu 24 hardcodes EGL robust-access → `EGL_BAD_MATCH`); dev runs on lavapipe software Vulkan.
-- [ ] [`src/main.rs`](src/main.rs) — eframe entry, forces `Renderer::Wgpu`, draws empty `CentralPanel`. SPDX header.
-- [ ] [`CLAUDE.md`](CLAUDE.md) — Status updated: pre-code → in-progress, step 1 done / step 2 next; dev-machine lavapipe note.
-- [ ] [`Cargo.lock`](Cargo.lock) — generated lockfile (pinned dep graph).
+- [x] [`Cargo.toml`](Cargo.toml) — package metadata + `license = "GPL-3.0-or-later"`; pinned dep set (eframe/egui/egui-wgpu 0.31, wgpu 24, image 0.25, rfd 0.15, bytemuck 1, pollster 0.4, anyhow 1). wgpu features `angle`(→gles) + `vulkan-portability`(→vulkan) added: default build compiled only dx12/metal/webgpu → no Linux backend → `NoSuitableAdapterFound`. Note: GL still unusable on this Bay Trail laptop (wgpu 24 hardcodes EGL robust-access → `EGL_BAD_MATCH`); dev runs on lavapipe software Vulkan.
+- [x] [`src/main.rs`](src/main.rs) — eframe entry, forces `Renderer::Wgpu`, draws empty `CentralPanel`. SPDX header.
+- [x] [`CLAUDE.md`](CLAUDE.md) — Status updated: pre-code → in-progress, step 1 done / step 2 next; dev-machine lavapipe note.
+- [x] [`Cargo.lock`](Cargo.lock) — generated lockfile (pinned dep graph).
 
 ## 2026-06-04 — Checkbox-gated guard + append-only journal rule
 
