@@ -3,9 +3,14 @@
 Tracks every file changed, per task, for human review. Newest task on top.
 
 Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
-The pre-push guard ([`.githooks/pre-push`](.githooks/pre-push)) blocks pushing any
-changed file whose box is still `[ ]` or missing. Each item links to the file, so
-`gf` (or your markdown link-follow) jumps straight to it.
+The boxes are informational only — there is no push guard. Each item links to
+the file, so `gf` (or your markdown link-follow) jumps straight to it.
+
+## 2026-06-08 — Remove review push gate (branch `feat/io-png-export`)
+
+- [ ] [`.githooks/pre-push`](.githooks/pre-push) — deleted; unset `git config core.hooksPath` so no pre-push hook runs. REVIEW.md kept as a plain journal (checkboxes now informational, not enforced).
+- [ ] [`CLAUDE.md`](CLAUDE.md) — dropped the pre-push-guard bullet from the Branching & workflow section.
+- [ ] [`REVIEW.md`](REVIEW.md) — header no longer describes a guard; notes boxes are informational only.
 
 ## 2026-06-08 — Save: timestamped default name, multi-format, preserve source (branch `feat/io-png-export`)
 
