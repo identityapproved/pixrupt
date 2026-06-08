@@ -7,6 +7,11 @@ The pre-push guard ([`.githooks/pre-push`](.githooks/pre-push)) blocks pushing a
 changed file whose box is still `[ ]` or missing. Each item links to the file, so
 `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-08 — Clippy fixes
+
+- [ ] [`src/picker.rs`](src/picker.rs) — `clippy::unnecessary_sort_by`: `sort_by(|a,b| a.0.to_lowercase().cmp(&b.0.to_lowercase()))` → `sort_by_key(|a| a.0.to_lowercase())` for both `dirs` and `files`.
+- [ ] [`src/main.rs`](src/main.rs) — `clippy::doc_overindented_list_items`: dedented the wrapped continuation line of the module-doc "this file" bullet to 4 spaces. Clippy now clean.
+
 ## 2026-06-08 — Add rustfmt config
 
 - [ ] [`rustfmt.toml`](rustfmt.toml) — new: `max_width = 100`, `newline_style = "Unix"` (stable); `wrap_comments`, `comment_width = 80`, `format_code_in_doc_comments` (nightly-only — need `cargo +nightly fmt`, stable ignores with a warning).

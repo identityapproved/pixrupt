@@ -5,8 +5,8 @@
 //! Module layout:
 //!   - `effects`  — effect parameter structs + GPU uniform layouts.
 //!   - `renderer` — the wgpu pipeline and the `egui_wgpu` paint callback.
-//!   - this file  — eframe bootstrap, the `Pixrupt` app state, and the egui UI
-//!                  (left control panel + central glitch canvas + file picker).
+//!   - this file  — eframe bootstrap, `Pixrupt` app state, and the egui UI
+//!     (left control panel + central glitch canvas + file picker).
 //!
 //! eframe owns the window and the winit event loop; we never write our own.
 //! `Pixrupt` implements `eframe::App::update`, which eframe calls once per
