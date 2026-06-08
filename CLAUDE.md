@@ -7,6 +7,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Track every changed file in `REVIEW.md`.** Whenever you create, modify, or delete a file in this repo, append an entry to `REVIEW.md` at the repo root so the user can review all code changes in one place. Each entry is a markdown checkbox linking the file (`- [ ] [\`path\`](path) — what changed and why`), grouped under a dated task heading. Leave the box unchecked (`[ ]`); the user checks it off after reviewing. This is for human review — keep it accurate and current; do not skip files.
 - **`REVIEW.md` is an append-only developer journal.** Never edit or delete entries from a previous day, or any entry that has already been committed or pushed. Only append new dated sections at the top. The sole allowed change to existing entries is the user checking a box (`[ ]` → `[x]`). Today's still-uncommitted entries may be revised; once committed or pushed, they are frozen history.
 
+## Branching & workflow
+
+- **`main` is the integration branch.** It must always build (`cargo build`) and stay clippy-clean. Do **not** commit feature or fix work directly to `main`.
+- **All work happens on short-lived topic branches** cut from the latest `main`, one logical change per branch. When asked to implement a step/feature/fix, Claude must create or switch to an appropriately named branch **first**, then work — never on `main`. (Governance-only edits — this file, `LICENSE`, `CLA.md` — may go straight to `main`.)
+- **Branch naming:** `<type>/<area>-<slug>`, lowercase kebab-case.
+  - `<type>`: `feat`, `fix`, `refactor`, `perf`, `docs`, `chore`, `test`.
+  - `<area>` = the app part touched: `effects`, `renderer`, `shaders`, `ui`, `io`, `build`, `meta`.
+  - Examples: `feat/io-png-export`, `feat/effects-pixel-sort`, `feat/ui-effect-dropdown`, `refactor/renderer-generic-uniforms`, `fix/picker-hidden-dirs`, `docs/readme-roadmap`.
+- **Merging:** open a Forgejo merge request into `main` (solo: a local `git merge --no-ff <branch>` is fine). Delete the branch after merge. Keep branches short-lived to limit drift.
+- **Commits:** imperative subject ("Add…", "Fix…"); sign off every commit (`git commit -s`) per the [CLA](CLA.md). Stage by path, never `git add .`.
+- **`REVIEW.md` across branches:** each branch appends its own dated section at the top of `REVIEW.md`. Because every branch edits that same top region, expect merge conflicts there — resolve by keeping **all** sections (it is append-only); merge branches promptly to minimise this.
+- The pre-push guard runs on every push regardless of branch: check the relevant `REVIEW.md` boxes (`[ ]` → `[x]`) before pushing, or bypass with `git push --no-verify`.
+
 ## Status
 
 In progress. The full intended architecture lives in the build plan (`PLAN.md`). The first milestone is a single binary that loads an image, renders it on a wgpu canvas, applies a chromatic-aberration WGSL shader driven by egui sliders live, and saves the glitched result to PNG. Implementation follows `PLAN.md`'s 7-step order.
