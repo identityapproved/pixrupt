@@ -7,6 +7,12 @@ The pre-push guard ([`.githooks/pre-push`](.githooks/pre-push)) blocks pushing a
 changed file whose box is still `[ ]` or missing. Each item links to the file, so
 `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-08 — Step 6: save PNG (branch `feat/io-png-export`)
+
+- [ ] [`src/renderer.rs`](src/renderer.rs) — added offscreen PNG export. New `SAVE_FORMAT` (`Rgba8UnormSrgb`, no swizzle on readback), factored pipeline creation into `build_pipeline`, added second `offscreen_pipeline` targeting `SAVE_FORMAT`. New `render_to_rgba(device, queue, w, h, params)`: renders the effect into a native-res offscreen texture, `copy_texture_to_buffer` with 256-byte-aligned `bytes_per_row` (`div_ceil`), maps the readback buffer (blocks on `poll(Wait)`), strips row padding → tightly-packed RGBA. Errs if no image loaded.
+- [ ] [`src/picker.rs`](src/picker.rs) — added `SaveDialog` (dir browse + editable filename, `.png` extension enforced) returning the chosen output path; factored shared `default_dir()` and `subdirs()` helpers (FilePicker::new now uses `default_dir`).
+- [ ] [`src/main.rs`](src/main.rs) — `save_dialog: SaveDialog` field; "Save PNG…" button beside "Load image…"; `save_png(path, frame)` pulls the wgpu render state from `eframe::Frame`, calls `render_to_rgba` under the renderer read-lock, encodes via `image::save_buffer` (Rgba8); errors shown in the red panel label. Build + clippy clean.
+
 ## 2026-06-08 — Document branching & workflow
 
 - [ ] [`CLAUDE.md`](CLAUDE.md) — new "Branching & workflow" section: `main` is integration-only (must build + clippy-clean, no direct feature commits); all work on short-lived topic branches named `<type>/<area>-<slug>` (types feat/fix/refactor/perf/docs/chore/test; areas effects/renderer/shaders/ui/io/build/meta) with examples; merge via Forgejo MR or local `--no-ff`, delete after; sign-off commits; `REVIEW.md` top-region merge-conflict guidance (keep all sections); guard/box reminder. Governance-only files may bypass branching.

@@ -20,7 +20,7 @@ mod renderer;
 use effects::ChromaticUniforms;
 use eframe::egui;
 use eframe::egui_wgpu;
-use picker::FilePicker;
+use picker::{FilePicker, SaveDialog};
 use renderer::{ChromaticCallback, RenderResources, TextureUpload};
 
 fn main() -> eframe::Result<()> {
@@ -64,6 +64,8 @@ struct Pixrupt {
     error: Option<String>,
     /// In-app file browser (see `picker` module). Owns its own open/dir state.
     picker: FilePicker,
+    /// In-app "Save PNG" dialog. Owns its own open/dir/filename state.
+    save_dialog: SaveDialog,
 }
 
 impl Pixrupt {
@@ -98,6 +100,39 @@ impl Pixrupt {
             }),
             error: None,
             picker: FilePicker::new(),
+            save_dialog: SaveDialog::new(),
+        }
+    }
+
+    /// Render the current image+effect at native resolution and write it to
+    /// `path` as a PNG. Errors are surfaced in the UI rather than panicking.
+    fn save_png(&mut self, path: std::path::PathBuf, frame: &eframe::Frame) {
+        let Some(rs) = frame.wgpu_render_state() else {
+            self.error = Some("Save failed: no wgpu render state".to_string());
+            return;
+        };
+        let [w, h] = self.image_size;
+
+        // Render + read back under the renderer read-lock, then release it
+        // before touching the filesystem.
+        let rgba = {
+            let renderer = rs.renderer.read();
+            let Some(res) = renderer.callback_resources.get::<RenderResources>() else {
+                self.error = Some("Save failed: renderer not initialized".to_string());
+                return;
+            };
+            match res.render_to_rgba(&rs.device, &rs.queue, w, h, self.params) {
+                Ok(rgba) => rgba,
+                Err(e) => {
+                    self.error = Some(format!("Save failed: {e}"));
+                    return;
+                }
+            }
+        };
+
+        match image::save_buffer(&path, &rgba, w, h, image::ExtendedColorType::Rgba8) {
+            Ok(()) => self.error = None,
+            Err(e) => self.error = Some(format!("Save failed: {e}")),
         }
     }
 
@@ -130,7 +165,7 @@ impl eframe::App for Pixrupt {
     /// Build the entire UI for one frame. eframe calls this on every repaint;
     /// because egui is immediate-mode, the panels/widgets are re-emitted each
     /// time and reflect the current `self` state.
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // Left column: all controls.
         egui::SidePanel::left("controls")
             .resizable(false)
@@ -138,11 +173,16 @@ impl eframe::App for Pixrupt {
             .show(ctx, |ui| {
                 ui.heading("pixrupt");
                 ui.separator();
-                // Open the in-app file browser (drawn later, after panels).
-                if ui.button("Load image…").clicked() {
-                    self.picker.open();
-                }
-                // Surface the last load failure, if any.
+                // Open the in-app browsers (drawn later, after panels).
+                ui.horizontal(|ui| {
+                    if ui.button("Load image…").clicked() {
+                        self.picker.open();
+                    }
+                    if ui.button("Save PNG…").clicked() {
+                        self.save_dialog.open();
+                    }
+                });
+                // Surface the last load/save failure, if any.
                 if let Some(err) = &self.error {
                     ui.colored_label(egui::Color32::RED, err);
                 }
@@ -192,10 +232,13 @@ impl eframe::App for Pixrupt {
             ));
         });
 
-        // Draw the file picker window last so it floats above the panels. It
-        // returns the chosen path on the frame a file is clicked.
+        // Draw the dialog windows last so they float above the panels. Each
+        // returns a path on the frame its action button is clicked.
         if let Some(path) = self.picker.show(ctx) {
             self.load_image(path);
+        }
+        if let Some(path) = self.save_dialog.show(ctx) {
+            self.save_png(path, frame);
         }
     }
 }

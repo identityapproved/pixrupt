@@ -19,12 +19,57 @@ pub struct TextureUpload {
 /// chromatic-aberration fields: a second effect = another WGSL file + uniform
 /// struct, not a renderer rewrite.
 pub struct RenderResources {
+    /// On-screen pipeline, targeting the egui surface format.
     pipeline: wgpu::RenderPipeline,
+    /// Offscreen pipeline, targeting [`SAVE_FORMAT`] for PNG export.
+    offscreen_pipeline: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     uniform_buffer: wgpu::Buffer,
     /// Rebuilt whenever a new image is uploaded.
     bind_group: Option<wgpu::BindGroup>,
+}
+
+/// Texture format used for offscreen PNG rendering. Rgba8 (not the surface's
+/// possibly-BGRA format) so the readback bytes map straight to an RGBA PNG with
+/// no channel swizzle. sRGB so the encoded bytes match the on-screen preview.
+pub const SAVE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+/// Build the effect render pipeline for a given color-target format. Same
+/// fullscreen-triangle shader and layout; only the target format differs
+/// between the on-screen and offscreen variants.
+fn build_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    format: wgpu::TextureFormat,
+    label: &str,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    })
 }
 
 impl RenderResources {
@@ -75,31 +120,15 @@ impl RenderResources {
             push_constant_ranges: &[],
         });
 
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("pixrupt.pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: target_format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
+        let pipeline =
+            build_pipeline(device, &pipeline_layout, &shader, target_format, "pixrupt.pipeline");
+        let offscreen_pipeline = build_pipeline(
+            device,
+            &pipeline_layout,
+            &shader,
+            SAVE_FORMAT,
+            "pixrupt.offscreen_pipeline",
+        );
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("pixrupt.sampler"),
@@ -120,11 +149,126 @@ impl RenderResources {
 
         Self {
             pipeline,
+            offscreen_pipeline,
             bind_group_layout,
             sampler,
             uniform_buffer,
             bind_group: None,
         }
+    }
+
+    /// Render the loaded image through the effect into an offscreen texture at
+    /// its native resolution and read it back as tightly-packed RGBA8 bytes
+    /// (`width * height * 4`), ready to encode as PNG.
+    ///
+    /// Returns `Err` if no image is loaded. Blocks on GPU readback.
+    pub fn render_to_rgba(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        params: ChromaticUniforms,
+    ) -> Result<Vec<u8>, String> {
+        let bind_group = self
+            .bind_group
+            .as_ref()
+            .ok_or("no image loaded to save")?;
+
+        // Render with the requested params (same as the live preview).
+        queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&params));
+
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pixrupt.save_target"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: SAVE_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+
+        // copy_texture_to_buffer requires bytes_per_row to be a multiple of 256,
+        // so the readback buffer is padded; the padding is stripped after map.
+        let unpadded_bpr = width * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT; // 256
+        let padded_bpr = unpadded_bpr.div_ceil(align) * align;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("pixrupt.save_readback"),
+            size: (padded_bpr * height) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+
+        let mut encoder =
+            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("pixrupt.save") });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("pixrupt.save_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_pipeline(&self.offscreen_pipeline);
+            pass.set_bind_group(0, bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &target,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_bpr),
+                    rows_per_image: Some(height),
+                },
+            },
+            size,
+        );
+        queue.submit([encoder.finish()]);
+
+        // Map the readback buffer and block until the GPU is done.
+        let slice = buffer.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        device.poll(wgpu::Maintain::Wait);
+        rx.recv()
+            .map_err(|e| format!("readback channel dropped: {e}"))?
+            .map_err(|e| format!("buffer map failed: {e:?}"))?;
+
+        // Strip the per-row padding into a tightly-packed RGBA buffer.
+        let data = slice.get_mapped_range();
+        let row = unpadded_bpr as usize;
+        let mut rgba = Vec::with_capacity(row * height as usize);
+        for y in 0..height as usize {
+            let start = y * padded_bpr as usize;
+            rgba.extend_from_slice(&data[start..start + row]);
+        }
+        drop(data);
+        buffer.unmap();
+        Ok(rgba)
     }
 
     /// Upload a new image and rebuild the bind group around it.
