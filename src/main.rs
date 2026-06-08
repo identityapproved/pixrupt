@@ -66,6 +66,10 @@ struct Pixrupt {
     /// default output format so a save preserves the source extension. `"png"`
     /// for the startup placeholder.
     source_ext: String,
+    /// Directory of the currently-loaded image. Used as the save dialog's
+    /// default location so output lands next to the source. `None` until a real
+    /// image is loaded.
+    source_dir: Option<std::path::PathBuf>,
     /// In-app file browser (see `picker` module). Owns its own open/dir state.
     picker: FilePicker,
     /// In-app "Save image" dialog. Owns its own open/dir/filename state.
@@ -128,6 +132,7 @@ impl Pixrupt {
             }),
             error: None,
             source_ext: "png".to_string(),
+            source_dir: None,
             picker: FilePicker::new(),
             save_dialog: SaveDialog::new(),
         }
@@ -200,6 +205,8 @@ impl Pixrupt {
                     .map(|e| e.to_lowercase())
                     .filter(|e| !e.is_empty())
                     .unwrap_or_else(|| "png".to_string());
+                // Remember the source directory as the default save location.
+                self.source_dir = path.parent().map(|p| p.to_path_buf());
                 self.pending_upload = Some(TextureUpload {
                     rgba: rgba.into_raw(),
                     width: w,
@@ -233,7 +240,8 @@ impl eframe::App for Pixrupt {
                         // Default name: pixrupt_<UTC timestamp>.<source ext>,
                         // preserving the loaded image's extension/format.
                         let name = format!("pixrupt_{}.{}", timestamp(), self.source_ext);
-                        self.save_dialog.open(name, self.source_ext.clone());
+                        self.save_dialog
+                            .open(name, self.source_ext.clone(), self.source_dir.clone());
                     }
                 });
                 // Surface the last load/save failure, if any.

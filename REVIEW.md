@@ -6,6 +6,11 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-08 — Save dialog defaults to source image's directory (branch `fix/io-save-default-dir`)
+
+- [ ] [`src/picker.rs`](src/picker.rs) — `SaveDialog::open` gains a `start_dir: Option<PathBuf>` arg; when `Some`, the browser opens there, else keeps the last-used dir.
+- [ ] [`src/main.rs`](src/main.rs) — track `source_dir` (parent of the loaded image, set in `load_image`); pass it to `save_dialog.open` so saving defaults to the original picture's folder. `None` (home/last-used) until a real image is loaded.
+
 ## 2026-06-08 — Remove review push gate (branch `feat/io-png-export`)
 
 - [ ] [`.githooks/pre-push`](.githooks/pre-push) — deleted; unset `git config core.hooksPath` so no pre-push hook runs. REVIEW.md kept as a plain journal (checkboxes now informational, not enforced).
