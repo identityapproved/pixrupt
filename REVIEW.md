@@ -6,6 +6,32 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-08 — Cycle on/off toggle (default off) (branch `feat/ui-canvas-mouse-drag`)
+
+Cycling is now opt-in: off by default (no wrapped edge seam), toggled by a checkbox. The Repeat sampler stays; a per-draw flag decides wrap vs clamp.
+
+- [ ] [`src/effects.rs`](src/effects.rs) — `ChromaticUniforms._pad` → `cycle: f32` (1.0 wrap / 0.0 clamp); `Default` sets `cycle = 0.0`.
+- [ ] [`shaders/chromatic.wgsl`](shaders/chromatic.wgsl) — `Uniforms._pad` → `cycle`; fragment clamps the R/B sample coords to [0,1] when `cycle < 0.5`, samples raw (wraps via Repeat) when on.
+- [ ] [`src/main.rs`](src/main.rs) — "Cycle edges (wrap)" checkbox mirrored through `params.cycle` (f32 ↔ bool).
+
+## 2026-06-08 — Cyclic/infinite drag (wrap + repeat sampler) (branch `feat/ui-canvas-mouse-drag`)
+
+Drag offset no longer hits a wall: the sampler wraps and the offset cycles (period 1.0), so dragging is effectively infinite and seamless.
+
+- [ ] [`shaders/chromatic.wgsl`](shaders/chromatic.wgsl) — removed the `clamp(uv ± d, 0, 1)` on the R/B sample coords; samples raw `uv ± d` so the Repeat sampler wraps (cyclic) instead of edge-smearing.
+- [ ] [`src/renderer.rs`](src/renderer.rs) — sampler address mode `ClampToEdge` → `Repeat` (u/v/w).
+- [ ] [`src/effects.rs`](src/effects.rs) — `CanvasDrag::drag` now wraps each offset component into `(-0.5, 0.5]` via new `wrap_unit` (period 1.0) instead of clamping; const `CHROMATIC_OFFSET_LIMIT` (0.05) → `CHROMATIC_OFFSET_RANGE` (0.5, one full period).
+- [ ] [`src/main.rs`](src/main.rs) — slider range uses `CHROMATIC_OFFSET_RANGE` (±0.5, one period).
+- [ ] [`CLAUDE.md`](CLAUDE.md) — sampler note updated: repeat address mode + shader must not clamp coords.
+
+## 2026-06-08 — Mouse drag on canvas to manipulate effects (branch `feat/ui-canvas-mouse-drag`)
+
+Major feature: the image canvas is now a direct-manipulation surface. Built as a reusable extension point for all future effects, wired up for chromatic aberration first.
+
+- [ ] [`src/effects.rs`](src/effects.rs) — new `CanvasDrag` trait (`drag(&mut self, du, dv)` with resolution-normalized deltas, 1.0 == full image) + `CHROMATIC_OFFSET_LIMIT` const. `impl CanvasDrag for ChromaticUniforms` pushes the RGB-split offset, clamped to ±limit.
+- [ ] [`src/main.rs`](src/main.rs) — canvas allocated with `Sense::drag()`; a drag forwards the rect-normalized delta to `self.params.drag(...)`; Grab/Grabbing cursor on hover/drag. Sliders widened to symmetric `-limit..=limit` so they stay in sync with drag; added "Drag on the image…" hint.
+- [ ] [`CLAUDE.md`](CLAUDE.md) — architecture note: direct manipulation is an effect concern via `CanvasDrag`; new effects add drag by `impl CanvasDrag`, canvas routing stays generic.
+
 ## 2026-06-08 — Save dialog defaults to source image's directory (branch `fix/io-save-default-dir`)
 
 - [ ] [`src/picker.rs`](src/picker.rs) — `SaveDialog::open` gains a `start_dir: Option<PathBuf>` arg; when `Some`, the browser opens there, else keeps the last-used dir.

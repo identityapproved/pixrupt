@@ -3,7 +3,7 @@
 struct Uniforms {
     offset: vec2<f32>,
     strength: f32,
-    _pad: f32,
+    cycle: f32,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -34,9 +34,18 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> VsOut {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let d = u.offset * u.strength;
-    let r = textureSample(tex, samp, clamp(in.uv + d, vec2<f32>(0.0), vec2<f32>(1.0))).r;
+    var ruv = in.uv + d;
+    var buv = in.uv - d;
+    // The sampler uses Repeat, so by default shifted samples wrap around the
+    // image (cyclic glitch). When cycling is off, clamp the coords to [0,1] so
+    // the edge is held instead of wrapping a seam into view.
+    if (u.cycle < 0.5) {
+        ruv = clamp(ruv, vec2<f32>(0.0), vec2<f32>(1.0));
+        buv = clamp(buv, vec2<f32>(0.0), vec2<f32>(1.0));
+    }
+    let r = textureSample(tex, samp, ruv).r;
     let g = textureSample(tex, samp, in.uv).g;
-    let b = textureSample(tex, samp, clamp(in.uv - d, vec2<f32>(0.0), vec2<f32>(1.0))).b;
+    let b = textureSample(tex, samp, buv).b;
     let a = textureSample(tex, samp, in.uv).a;
     return vec4<f32>(r, g, b, a);
 }

@@ -17,7 +17,7 @@ mod effects;
 mod picker;
 mod renderer;
 
-use effects::ChromaticUniforms;
+use effects::{CanvasDrag, ChromaticUniforms, CHROMATIC_OFFSET_RANGE};
 use eframe::egui;
 use eframe::egui_wgpu;
 use picker::{FilePicker, SaveDialog};
@@ -250,12 +250,20 @@ impl eframe::App for Pixrupt {
                 }
                 ui.separator();
                 ui.label("Chromatic aberration");
+                ui.label("Drag on the image to move the split.");
                 // Sliders mutate `params` in place; the new values reach the GPU
-                // through the paint callback this same frame. Ranges are tuned
-                // for subtle (0) to heavy (max) split in UV space.
-                ui.add(egui::Slider::new(&mut self.params.offset[0], 0.0..=0.05).text("X offset"));
-                ui.add(egui::Slider::new(&mut self.params.offset[1], 0.0..=0.05).text("Y offset"));
+                // through the paint callback this same frame. Range spans one
+                // full repeat period; drag wraps and can exceed it momentarily.
+                let r = CHROMATIC_OFFSET_RANGE;
+                ui.add(egui::Slider::new(&mut self.params.offset[0], -r..=r).text("X offset"));
+                ui.add(egui::Slider::new(&mut self.params.offset[1], -r..=r).text("Y offset"));
                 ui.add(egui::Slider::new(&mut self.params.strength, 0.0..=1.0).text("Strength"));
+                // Cycle toggle: wrap samples past the edge vs clamp (no seam).
+                // Stored in the uniform as f32; mirror it through a bool checkbox.
+                let mut cycle = self.params.cycle >= 0.5;
+                if ui.checkbox(&mut cycle, "Cycle edges (wrap)").changed() {
+                    self.params.cycle = if cycle { 1.0 } else { 0.0 };
+                }
                 // Restore default offsets/strength.
                 if ui.button("Reset").clicked() {
                     self.params = ChromaticUniforms::default();
@@ -279,12 +287,32 @@ impl eframe::App for Pixrupt {
                 size.y = avail.x / aspect;
             }
 
-            // Reserve the rect, then hand it to wgpu. `new_paint_callback`
-            // schedules our `ChromaticCallback` to run inside egui's render
-            // pass for exactly this rect. We move the current params and any
-            // pending upload into the callback; `take()` ensures each upload is
-            // consumed once.
-            let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+            // Reserve the rect with drag sensing so the image is a direct-
+            // manipulation surface, not just a static preview.
+            let (rect, response) = ui.allocate_exact_size(size, egui::Sense::drag());
+
+            // Route a drag on the image to the active effect. The delta is
+            // normalized by the displayed rect so it maps to image space
+            // regardless of how the canvas is scaled/letterboxed. The effect
+            // (via `CanvasDrag`) decides what the drag means.
+            if response.dragged() && rect.width() > 0.0 && rect.height() > 0.0 {
+                let d = response.drag_delta();
+                self.params.drag(d.x / rect.width(), d.y / rect.height());
+            }
+            // Grab affordance while hovering/dragging the canvas.
+            if response.hovered() || response.dragged() {
+                let icon = if response.dragged() {
+                    egui::CursorIcon::Grabbing
+                } else {
+                    egui::CursorIcon::Grab
+                };
+                ctx.set_cursor_icon(icon);
+            }
+
+            // Hand the rect to wgpu. `new_paint_callback` schedules our
+            // `ChromaticCallback` to run inside egui's render pass for exactly
+            // this rect. We move the current params and any pending upload into
+            // the callback; `take()` ensures each upload is consumed once.
             ui.painter().add(egui_wgpu::Callback::new_paint_callback(
                 rect,
                 ChromaticCallback {
