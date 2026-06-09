@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-09 — randomizer (branch `feat/effects-randomizer`)
+
+Randomize all of the active effect's values, two ways: a "rndm" button (beside Reset) and a click on the canvas. Each slider param is drawn uniformly from its UI range; toggles flip at random. Self-contained xorshift64* PRNG — no `rand` dependency.
+
+- [ ] [`src/effects.rs`](src/effects.rs) — new `Rng` (xorshift64*, `new`/`unit`/`range`/`flag`); new `Effect::randomize(&mut self, &mut Rng)` per-variant drawing each param from its slider range and flipping toggles.
+- [ ] [`src/main.rs`](src/main.rs) — `Pixrupt.rng: Rng` seeded from the wall clock at startup; canvas `Sense::drag()` → `click_and_drag()`, `response.clicked()` randomizes; "rndm" button next to Reset (now in a `horizontal` row); "Click the image to randomize." hint.
+
 ## 2026-06-09 — block displace effect (branch `feat/effects-block-displace`)
 
 Second v0.3 distortion effect: `blkdsp` (block displace). Quantizes UV to a block grid, hashes each block (Dave Hoskins hash22) to a pseudo-random direction, offsets that block's samples by hash × displacement. Repeat sampler wraps offsets. Sliders: block count, displacement, seed.
