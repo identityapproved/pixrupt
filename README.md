@@ -3,19 +3,21 @@
 GPU-accelerated glitch art studio for Linux — Rust, egui + wgpu.
 
 pixrupt loads an image, renders it live on a wgpu canvas, and lets you corrupt
-it with GPU effects in real time, then export the result. The first effect is
-chromatic aberration: split the RGB channels by dragging directly on the image
-or with sliders, optionally cycling the split around the edges, and save to PNG,
-JPEG, BMP, or GIF at the source resolution.
+it with GPU effects in real time, then export the result. Pick an effect from
+the dropdown, tune it with sliders (and drag directly on the image for the
+offset-based ones), then save to PNG, JPEG, BMP, or GIF at the source
+resolution.
 
 ## Features
 
-- Live GPU preview — effects run in a WGSL shader, updated every frame.
-- **Chromatic aberration**: X/Y split offset + strength.
-- **Direct manipulation** — drag on the image to move the split; sliders stay in
-  sync.
-- **Cyclic mode** (toggle) — wrap the split around the image edges instead of
-  clamping; the drag becomes effectively infinite.
+- Live GPU preview — each effect is a WGSL shader, updated every frame.
+- **Effect picker** — channel/color effects, one shader + uniform struct each:
+  chromatic aberration, channel shift, invert, grayscale, hue rotate,
+  saturation, brightness, contrast.
+- **Direct manipulation** — drag on the image to move the split (chromatic /
+  channel shift); sliders stay in sync.
+- **Cyclic mode** (toggle, offset effects) — wrap the split around the image
+  edges instead of clamping; the drag becomes effectively infinite.
 - In-app file browser (load) and save dialog (no native portal dependency).
 - Export to **PNG / JPEG / BMP / GIF** at the original resolution; default name
   `pixrupt_<timestamp>.<source-ext>`, saved next to the source by default.
@@ -37,9 +39,10 @@ cargo fmt            # format (cargo +nightly fmt for comment wrapping)
 ## Usage
 
 - **Load image…** — pick a file in the in-app browser.
-- Drag on the image, or use the **X/Y offset** and **Strength** sliders, to set
-  the chromatic split. **Reset** restores defaults.
-- **Cycle edges (wrap)** — toggle wrap-around vs clamped edges.
+- **Effect** dropdown — choose the active effect; its controls appear below.
+- Tune with the sliders, or drag on the image for offset-based effects.
+  **Reset** restores that effect's defaults.
+- **Cycle edges (wrap)** (offset effects) — toggle wrap-around vs clamped edges.
 - **Save image…** — choose a folder and name; the extension selects the output
   format.
 

@@ -6,6 +6,23 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-09 — v0.2: Effect trait + channel/color effects (branch `feat/effects-trait-color`)
+
+Turned the hard-coded single-effect path into a dispatch enum with an effect-selection dropdown, then added the v0.2 channel/color cluster. One WGSL file + one uniform struct per effect; the renderer builds one pipeline per `EffectKind` (shared bind-group layout, sampler, uniform buffer) — adding an effect is mechanical, no renderer rewrite. UI shows the styled id; source enum stays ascii.
+
+- [ ] [`src/effects.rs`](src/effects.rs) — rewritten: per-effect `#[repr(C)]` Pod uniform structs (`ChromaticUniforms`, `ChannelShiftUniforms`, `Invert/Grayscale/Hue/Saturation/Brightness/ContrastUniforms`); `EffectKind` enum (`ALL`, `label`, `subtitle`, `shader_source`, `default_effect`); `Effect` dispatch enum (`kind`, `uniform_bytes`, `reset`, `drag`, `draggable`, `ui`). `CanvasDrag` kept; chromatic + channel-shift impl it (wrap-cycle). Channel shift is deliberately distinct from chromatic: non-zero green offset (3-way fan default), and its drag fans all three channels (green perpendicular at half) — chromatic can only do a symmetric R/B split around a fixed green. Shared `cycle_checkbox` helper.
+- [ ] [`src/renderer.rs`](src/renderer.rs) — `RenderResources` now holds `HashMap<EffectKind, EffectPipeline>` (on-screen + offscreen pair built per kind in `new`); one shared 64-byte uniform buffer (sized to the largest struct). `ChromaticCallback` → `EffectCallback { effect, upload }`; `prepare`/`paint`/`render_to_rgba` pick the pipeline by `effect.kind()` and write `effect.uniform_bytes()`. Added a `naga` test (`all_shaders_validate`) that parses + validates every effect's WGSL (uniform layout included) without a GPU.
+- [ ] [`src/main.rs`](src/main.rs) — `params: ChromaticUniforms` → `effect: Effect`; `ComboBox` effect picker (styled id + plain subtitle); per-effect controls via `effect.ui(ui)`; drag routes through `effect.drag()` gated on `effect.draggable()`; `Reset` calls `effect.reset()`; save uses `self.effect`.
+- [ ] [`shaders/chnlshft.wgsl`](shaders/chnlshft.wgsl) — new: per-channel UV offset sample with cycle clamp.
+- [ ] [`shaders/invert.wgsl`](shaders/invert.wgsl) — new: `mix(c, 1-c, amount)`.
+- [ ] [`shaders/grayscale.wgsl`](shaders/grayscale.wgsl) — new: luma desaturate, `amount` mix.
+- [ ] [`shaders/hue.wgsl`](shaders/hue.wgsl) — new: luminance-preserving hue rotation (SVG feColorMatrix coefficients).
+- [ ] [`shaders/saturation.wgsl`](shaders/saturation.wgsl) — new: scale chroma around luma.
+- [ ] [`shaders/brightness.wgsl`](shaders/brightness.wgsl) — new: additive, clamped.
+- [ ] [`shaders/contrast.wgsl`](shaders/contrast.wgsl) — new: expand/compress around mid-gray.
+- [ ] [`CLAUDE.md`](CLAUDE.md) — Status: v0.2 in progress, effects listed; Next points to v0.3.
+- [ ] [`README.md`](README.md) — Features/Usage updated for the effect dropdown + the eight channel/color effects.
+
 ## 2026-06-09 — Apply chosen effect ids to roadmap (branch `docs/roadmap`)
 
 User picked the styled ids in `NAMING.md`; applied them into the roadmap.
