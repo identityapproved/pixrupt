@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-09 — block displace effect (branch `feat/effects-block-displace`)
+
+Second v0.3 distortion effect: `blkdsp` (block displace). Quantizes UV to a block grid, hashes each block (Dave Hoskins hash22) to a pseudo-random direction, offsets that block's samples by hash × displacement. Repeat sampler wraps offsets. Sliders: block count, displacement, seed.
+
+- [ ] [`shaders/block.wgsl`](shaders/block.wgsl) — new: `cell = floor(uv*blocks)`, `hash22(cell+seed)*2-1` direction, `uv += h*displacement`.
+- [ ] [`src/effects.rs`](src/effects.rs) — `BlockDisplaceUniforms { blocks, displacement, seed, _pad }` (16 B) + default; `EffectKind::BlockDisplace` ("blkdsp" / "block displace") wired through `ALL` (now 10), `CATEGORIES` distortion group, `label`/`subtitle`/`shader_source`/`default_effect`; `Effect::BlockDisplace` through `kind`/`uniform_bytes`/`scaled` (multiplies blocks+displacement+seed)/`ui` (3 sliders).
+
 ## 2026-06-09 — multiplier dropdown → slider (branch `feat/ui-multiplier-slider`)
 
 Replaced the x1..x5 multiplier `ComboBox` with a 1..100 integer slider that also takes manual entry. `SliderClamping::Always` is the safeguard: both drag and typed values are clamped into [1,100], so an overflowing/huge number can't blow up the multiplier.

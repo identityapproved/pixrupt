@@ -264,6 +264,30 @@ impl Default for WaveUniforms {
     }
 }
 
+/// `blkdsp` — block displace. 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct BlockDisplaceUniforms {
+    /// Grid resolution: number of blocks across the image.
+    pub blocks: f32,
+    /// Peak per-block UV offset.
+    pub displacement: f32,
+    /// Hash seed; changing it reshuffles which blocks go where.
+    pub seed: f32,
+    pub _pad: f32,
+}
+
+impl Default for BlockDisplaceUniforms {
+    fn default() -> Self {
+        Self {
+            blocks: 24.0,
+            displacement: 0.02,
+            seed: 0.0,
+            _pad: 0.0,
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Effect dispatch.
 // ---------------------------------------------------------------------------
@@ -282,6 +306,7 @@ pub enum EffectKind {
     Brightness,
     Contrast,
     Wave,
+    BlockDisplace,
 }
 
 impl EffectKind {
@@ -304,11 +329,14 @@ impl EffectKind {
                 EffectKind::Contrast,
             ],
         ),
-        ("distortion", &[EffectKind::Wave]),
+        (
+            "distortion",
+            &[EffectKind::Wave, EffectKind::BlockDisplace],
+        ),
     ];
 
     /// All effects, in dropdown order.
-    pub const ALL: [EffectKind; 9] = [
+    pub const ALL: [EffectKind; 10] = [
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
         EffectKind::Invert,
@@ -318,6 +346,7 @@ impl EffectKind {
         EffectKind::Brightness,
         EffectKind::Contrast,
         EffectKind::Wave,
+        EffectKind::BlockDisplace,
     ];
 
     /// Styled id shown in the UI.
@@ -332,6 +361,7 @@ impl EffectKind {
             EffectKind::Brightness => "br1ghtns",
             EffectKind::Contrast => "cntrst",
             EffectKind::Wave => "w4v3",
+            EffectKind::BlockDisplace => "blkdsp",
         }
     }
 
@@ -347,6 +377,7 @@ impl EffectKind {
             EffectKind::Brightness => "brightness",
             EffectKind::Contrast => "contrast",
             EffectKind::Wave => "wave distortion",
+            EffectKind::BlockDisplace => "block displace",
         }
     }
 
@@ -362,6 +393,7 @@ impl EffectKind {
             EffectKind::Brightness => include_str!("../shaders/brightness.wgsl"),
             EffectKind::Contrast => include_str!("../shaders/contrast.wgsl"),
             EffectKind::Wave => include_str!("../shaders/wave.wgsl"),
+            EffectKind::BlockDisplace => include_str!("../shaders/block.wgsl"),
         }
     }
 
@@ -377,6 +409,7 @@ impl EffectKind {
             EffectKind::Brightness => Effect::Brightness(Default::default()),
             EffectKind::Contrast => Effect::Contrast(Default::default()),
             EffectKind::Wave => Effect::Wave(Default::default()),
+            EffectKind::BlockDisplace => Effect::BlockDisplace(Default::default()),
         }
     }
 }
@@ -394,6 +427,7 @@ pub enum Effect {
     Brightness(BrightnessUniforms),
     Contrast(ContrastUniforms),
     Wave(WaveUniforms),
+    BlockDisplace(BlockDisplaceUniforms),
 }
 
 impl Default for Effect {
@@ -415,6 +449,7 @@ impl Effect {
             Effect::Brightness(_) => EffectKind::Brightness,
             Effect::Contrast(_) => EffectKind::Contrast,
             Effect::Wave(_) => EffectKind::Wave,
+            Effect::BlockDisplace(_) => EffectKind::BlockDisplace,
         }
     }
 
@@ -431,6 +466,7 @@ impl Effect {
             Effect::Brightness(u) => bytemuck::bytes_of(u),
             Effect::Contrast(u) => bytemuck::bytes_of(u),
             Effect::Wave(u) => bytemuck::bytes_of(u),
+            Effect::BlockDisplace(u) => bytemuck::bytes_of(u),
         }
     }
 
@@ -486,6 +522,12 @@ impl Effect {
                 u.freq *= m;
                 u.phase *= m;
                 Effect::Wave(u)
+            }
+            Effect::BlockDisplace(mut u) => {
+                u.blocks *= m;
+                u.displacement *= m;
+                u.seed *= m;
+                Effect::BlockDisplace(u)
             }
         }
     }
@@ -572,6 +614,11 @@ impl Effect {
                 ui.add(egui::Slider::new(&mut u.freq, 0.0..=100.0).text("Frequency"));
                 use std::f32::consts::PI;
                 ui.add(egui::Slider::new(&mut u.phase, 0.0..=2.0 * PI).text("Phase"));
+            }
+            Effect::BlockDisplace(u) => {
+                ui.add(egui::Slider::new(&mut u.blocks, 2.0..=128.0).text("Blocks"));
+                ui.add(egui::Slider::new(&mut u.displacement, 0.0..=0.2).text("Displacement"));
+                ui.add(egui::Slider::new(&mut u.seed, 0.0..=100.0).text("Seed"));
             }
         }
     }
