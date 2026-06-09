@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-09 — v0.3 start: wave distortion (branch `feat/effects-wave-distortion`)
+
+First v0.3 distortion effect: `w4v3` (wave). Displaces UV along one axis by a sine of the perpendicular axis; axis-selectable (horizontal/vertical), amplitude/frequency/phase sliders. Repeat sampler wraps displaced coords (no clamp). New "distortion" category in the picker list.
+
+- [ ] [`shaders/wave.wgsl`](shaders/wave.wgsl) — new: `uv.x += sin(uv.y*freq + phase)*amplitude` (axis 0) or the y/x transpose (axis 1).
+- [ ] [`src/effects.rs`](src/effects.rs) — `WaveUniforms { amplitude, freq, phase, axis }` (16 B, one vec4) + default; `EffectKind::Wave` ("w4v3" / "wave distortion") wired through `ALL` (now 9), `CATEGORIES` (new "distortion" group), `label`/`subtitle`/`shader_source`/`default_effect`; `Effect::Wave` through `kind`/`uniform_bytes`/`ui` (axis toggle + 3 sliders).
+
 ## 2026-06-09 — channel shift: RGB/CMY pairing mode (branch `feat/effects-channel-pairing`)
 
 Finishes the v0.2 channel-shift stretch: a channel-pairing mode toggle. RGB (existing) shifts the three primaries at their own offsets; CMY treats the three offsets as cyan/magenta/yellow shifts and rebuilds each primary from the two secondaries it belongs to (R from M+Y, G from C+Y, B from C+M, averaged). Slider labels follow the mode (R/G/B vs C/M/Y).
