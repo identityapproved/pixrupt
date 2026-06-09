@@ -256,21 +256,17 @@ impl eframe::App for Pixrupt {
                     ui.colored_label(egui::Color32::RED, err);
                 }
                 ui.separator();
-                // Effect picker. Selecting a different kind swaps in that
-                // effect's defaults; the dropdown shows the styled id, the row
-                // below the plain name.
-                let mut kind = self.effect.kind();
-                egui::ComboBox::from_label("Effect")
-                    .selected_text(kind.label())
-                    .show_ui(ui, |ui| {
-                        for k in EffectKind::ALL {
-                            ui.selectable_value(&mut kind, k, k.label());
-                        }
-                    });
-                if kind != self.effect.kind() {
-                    self.effect = kind.default_effect();
+                // Effect picker. Click a row to switch effects; selecting a
+                // different kind swaps in that effect's defaults. Each row shows
+                // the styled id, the line below the active kind's plain name.
+                ui.label("Effect");
+                let active = self.effect.kind();
+                for k in EffectKind::ALL {
+                    if ui.selectable_label(k == active, k.label()).clicked() && k != active {
+                        self.effect = k.default_effect();
+                    }
                 }
-                ui.label(kind.subtitle());
+                ui.label(self.effect.kind().subtitle());
                 if self.effect.draggable() {
                     ui.label("Drag on the image to move it.");
                 }
