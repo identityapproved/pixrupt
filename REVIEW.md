@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-09 — UI: group effect list by category (branch `feat/ui-effect-groups`)
+
+Grouped the effect picker list under category headings (highlighted: strong + accent color). Two groups: "channel & split" (chromatic, channel shift) and "color & tone" (invert, grayscale, hue, saturation, brightness, contrast).
+
+- [ ] [`src/effects.rs`](src/effects.rs) — added `EffectKind::CATEGORIES`: `&[(&str, &[EffectKind])]` of group heading + kinds in display order (flattens to same order as `ALL`).
+- [ ] [`src/main.rs`](src/main.rs) — effect picker iterates `CATEGORIES`: per group, a highlighted `RichText` heading (strong + `hyperlink_color`) then a `selectable_label` per kind. Replaces the flat `ALL` loop.
+
 ## 2026-06-09 — UI: effect list instead of dropdown (branch `feat/ui-effect-list`)
 
 Replaced the `Effect` ComboBox with an always-visible clickable list: one `selectable_label` per `EffectKind`, highlighting the active kind. Clicking a different row swaps in that effect's defaults (same behaviour as before). All effects now visible at a glance, no menu to open.
