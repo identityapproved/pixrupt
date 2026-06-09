@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// chnl$hft — channel shift: each RGB channel sampled at its own UV offset.
+// chnl$hft — channel shift: each channel sampled at its own UV offset.
+// mode 0 = RGB (shift primaries); mode 1 = CMY (shift secondaries).
 
 struct Uniforms {
     r_offset: vec2<f32>,
@@ -8,6 +9,7 @@ struct Uniforms {
     b_offset: vec2<f32>,
     strength: f32,
     cycle: f32,
+    mode: f32,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -45,9 +47,19 @@ fn sample_at(uv: vec2<f32>, off: vec2<f32>) -> vec4<f32> {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let r = sample_at(in.uv, u.r_offset).r;
-    let g = sample_at(in.uv, u.g_offset).g;
-    let b = sample_at(in.uv, u.b_offset).b;
     let a = textureSample(tex, samp, in.uv).a;
+    let s0 = sample_at(in.uv, u.r_offset);
+    let s1 = sample_at(in.uv, u.g_offset);
+    let s2 = sample_at(in.uv, u.b_offset);
+    if (u.mode < 0.5) {
+        // RGB: each primary taken from its own shifted sample.
+        return vec4<f32>(s0.r, s1.g, s2.b, a);
+    }
+    // CMY: offsets drive the secondaries — s0=cyan, s1=magenta, s2=yellow.
+    // Each primary blends the two secondaries it belongs to: R from M+Y,
+    // G from C+Y, B from C+M.
+    let r = (s1.r + s2.r) * 0.5;
+    let g = (s0.g + s2.g) * 0.5;
+    let b = (s0.b + s1.b) * 0.5;
     return vec4<f32>(r, g, b, a);
 }
