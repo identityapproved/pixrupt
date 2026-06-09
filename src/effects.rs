@@ -239,6 +239,31 @@ impl Default for ContrastUniforms {
     }
 }
 
+/// `w4v3` — sine wave distortion. 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct WaveUniforms {
+    /// Peak UV displacement.
+    pub amplitude: f32,
+    /// Spatial frequency (waves across the image).
+    pub freq: f32,
+    /// Phase offset in radians (slides the wave along its axis).
+    pub phase: f32,
+    /// Axis flag: `0.0` shifts x by a sine of y; `1.0` shifts y by a sine of x.
+    pub axis: f32,
+}
+
+impl Default for WaveUniforms {
+    fn default() -> Self {
+        Self {
+            amplitude: 0.02,
+            freq: 20.0,
+            phase: 0.0,
+            axis: 0.0,
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Effect dispatch.
 // ---------------------------------------------------------------------------
@@ -256,6 +281,7 @@ pub enum EffectKind {
     Saturation,
     Brightness,
     Contrast,
+    Wave,
 }
 
 impl EffectKind {
@@ -278,10 +304,11 @@ impl EffectKind {
                 EffectKind::Contrast,
             ],
         ),
+        ("distortion", &[EffectKind::Wave]),
     ];
 
     /// All effects, in dropdown order.
-    pub const ALL: [EffectKind; 8] = [
+    pub const ALL: [EffectKind; 9] = [
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
         EffectKind::Invert,
@@ -290,6 +317,7 @@ impl EffectKind {
         EffectKind::Saturation,
         EffectKind::Brightness,
         EffectKind::Contrast,
+        EffectKind::Wave,
     ];
 
     /// Styled id shown in the UI.
@@ -303,6 +331,7 @@ impl EffectKind {
             EffectKind::Saturation => "s4tr8",
             EffectKind::Brightness => "br1ghtns",
             EffectKind::Contrast => "cntrst",
+            EffectKind::Wave => "w4v3",
         }
     }
 
@@ -317,6 +346,7 @@ impl EffectKind {
             EffectKind::Saturation => "saturation",
             EffectKind::Brightness => "brightness",
             EffectKind::Contrast => "contrast",
+            EffectKind::Wave => "wave distortion",
         }
     }
 
@@ -331,6 +361,7 @@ impl EffectKind {
             EffectKind::Saturation => include_str!("../shaders/saturation.wgsl"),
             EffectKind::Brightness => include_str!("../shaders/brightness.wgsl"),
             EffectKind::Contrast => include_str!("../shaders/contrast.wgsl"),
+            EffectKind::Wave => include_str!("../shaders/wave.wgsl"),
         }
     }
 
@@ -345,6 +376,7 @@ impl EffectKind {
             EffectKind::Saturation => Effect::Saturation(Default::default()),
             EffectKind::Brightness => Effect::Brightness(Default::default()),
             EffectKind::Contrast => Effect::Contrast(Default::default()),
+            EffectKind::Wave => Effect::Wave(Default::default()),
         }
     }
 }
@@ -361,6 +393,7 @@ pub enum Effect {
     Saturation(SaturationUniforms),
     Brightness(BrightnessUniforms),
     Contrast(ContrastUniforms),
+    Wave(WaveUniforms),
 }
 
 impl Default for Effect {
@@ -381,6 +414,7 @@ impl Effect {
             Effect::Saturation(_) => EffectKind::Saturation,
             Effect::Brightness(_) => EffectKind::Brightness,
             Effect::Contrast(_) => EffectKind::Contrast,
+            Effect::Wave(_) => EffectKind::Wave,
         }
     }
 
@@ -396,6 +430,7 @@ impl Effect {
             Effect::Saturation(u) => bytemuck::bytes_of(u),
             Effect::Brightness(u) => bytemuck::bytes_of(u),
             Effect::Contrast(u) => bytemuck::bytes_of(u),
+            Effect::Wave(u) => bytemuck::bytes_of(u),
         }
     }
 
@@ -468,6 +503,19 @@ impl Effect {
             }
             Effect::Contrast(u) => {
                 ui.add(egui::Slider::new(&mut u.contrast, 0.0..=2.0).text("Contrast"));
+            }
+            Effect::Wave(u) => {
+                let mut vertical = u.axis >= 0.5;
+                ui.horizontal(|ui| {
+                    ui.label("Axis");
+                    ui.selectable_value(&mut vertical, false, "Horizontal");
+                    ui.selectable_value(&mut vertical, true, "Vertical");
+                });
+                u.axis = if vertical { 1.0 } else { 0.0 };
+                ui.add(egui::Slider::new(&mut u.amplitude, 0.0..=0.2).text("Amplitude"));
+                ui.add(egui::Slider::new(&mut u.freq, 0.0..=100.0).text("Frequency"));
+                use std::f32::consts::PI;
+                ui.add(egui::Slider::new(&mut u.phase, 0.0..=2.0 * PI).text("Phase"));
             }
         }
     }
