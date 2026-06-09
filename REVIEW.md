@@ -6,6 +6,12 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-09 — multiplier dropdown → slider (branch `feat/ui-multiplier-slider`)
+
+Replaced the x1..x5 multiplier `ComboBox` with a 1..100 integer slider that also takes manual entry. `SliderClamping::Always` is the safeguard: both drag and typed values are clamped into [1,100], so an overflowing/huge number can't blow up the multiplier.
+
+- [ ] [`src/main.rs`](src/main.rs) — multiplier `ComboBox` → `egui::Slider` `1.0..=100.0`, `step_by(1.0)`, `max_decimals(0)`, `clamping(SliderClamping::Always)`. Field doc updated (1..100). `scaled`/apply sites unchanged.
+
 ## 2026-06-09 — value multiplier dropdown (branch `feat/ui-value-multiplier`)
 
 Added a global value multiplier (x1..x5) in the side panel. Scales the active effect's slider-backed magnitude params on their way to the GPU; sliders keep their base values, so an effect can be pushed past its normal slider range. Toggle fields (axis / cycle / mode) are left untouched. Applies to both live preview and save.

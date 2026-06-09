@@ -53,7 +53,7 @@ struct Pixrupt {
     /// dropdown + sliders. Copied into the paint callback each frame and
     /// written to the GPU uniform buffer.
     effect: Effect,
-    /// Global value multiplier (x1..x5). Scales the active effect's
+    /// Global value multiplier (1..100). Scales the active effect's
     /// slider-backed params just before they reach the GPU (see
     /// `Effect::scaled`), so an effect can be pushed past its slider range
     /// without moving every slider. Toggles (axis/cycle/mode) are unaffected.
@@ -292,17 +292,19 @@ impl eframe::App for Pixrupt {
                 // frame.
                 self.effect.ui(ui);
                 ui.separator();
-                // Global value multiplier. Scales the slider-backed params on
-                // their way to the GPU (sliders keep their base values), so an
-                // effect can be pushed past its normal range. Toggles are not
-                // scaled.
-                egui::ComboBox::from_label("Multiplier")
-                    .selected_text(format!("x{}", self.multiplier as i32))
-                    .show_ui(ui, |ui| {
-                        for m in 1..=5 {
-                            ui.selectable_value(&mut self.multiplier, m as f32, format!("x{m}"));
-                        }
-                    });
+                // Global value multiplier (1..100). Scales the slider-backed
+                // params on their way to the GPU (sliders keep their base
+                // values), so an effect can be pushed past its normal range.
+                // Toggles are not scaled. `SliderClamping::Always` clamps both
+                // drag and manual entry to the range, so a typed-in huge number
+                // can't blow the value up.
+                ui.add(
+                    egui::Slider::new(&mut self.multiplier, 1.0..=100.0)
+                        .text("Multiplier")
+                        .step_by(1.0)
+                        .max_decimals(0)
+                        .clamping(egui::SliderClamping::Always),
+                );
                 // Restore this effect's defaults.
                 if ui.button("Reset").clicked() {
                     self.effect.reset();
