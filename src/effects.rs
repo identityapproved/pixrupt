@@ -75,7 +75,7 @@ impl CanvasDrag for ChromaticUniforms {
     }
 }
 
-/// `chnl$hft` — channel shift: independent per-channel UV offset. 32 bytes.
+/// `chnl$hft` — channel shift: independent per-channel UV offset. 36 bytes.
 /// vec2 fields are 8-byte aligned in WGSL; placing them at offsets 0/8/16
 /// keeps the Rust `[f32; 2]` layout (4-byte align) byte-identical.
 #[repr(C)]
@@ -88,6 +88,11 @@ pub struct ChannelShiftUniforms {
     pub strength: f32,
     /// Cycle flag (see [`ChromaticUniforms::cycle`]).
     pub cycle: f32,
+    /// Channel-pairing mode: `0.0` = RGB (the three offsets shift the primaries
+    /// R/G/B), `1.0` = CMY (the offsets shift the secondaries cyan/magenta/
+    /// yellow, and each primary blends the two secondaries it belongs to).
+    /// Boolean carried as f32 for the uniform layout.
+    pub mode: f32,
 }
 
 impl Default for ChannelShiftUniforms {
@@ -101,6 +106,7 @@ impl Default for ChannelShiftUniforms {
             b_offset: [-0.02, 0.0],
             strength: 1.0,
             cycle: 0.0,
+            mode: 0.0,
         }
     }
 }
@@ -425,12 +431,22 @@ impl Effect {
                 cycle_checkbox(ui, &mut u.cycle);
             }
             Effect::ChannelShift(u) => {
-                ui.add(egui::Slider::new(&mut u.r_offset[0], -r..=r).text("R x"));
-                ui.add(egui::Slider::new(&mut u.r_offset[1], -r..=r).text("R y"));
-                ui.add(egui::Slider::new(&mut u.g_offset[0], -r..=r).text("G x"));
-                ui.add(egui::Slider::new(&mut u.g_offset[1], -r..=r).text("G y"));
-                ui.add(egui::Slider::new(&mut u.b_offset[0], -r..=r).text("B x"));
-                ui.add(egui::Slider::new(&mut u.b_offset[1], -r..=r).text("B y"));
+                // Channel-pairing mode. RGB shifts the three primaries; CMY
+                // shifts the secondaries, so the slider labels follow suit.
+                let mut cmy = u.mode >= 0.5;
+                ui.horizontal(|ui| {
+                    ui.label("Pairing");
+                    ui.selectable_value(&mut cmy, false, "RGB");
+                    ui.selectable_value(&mut cmy, true, "CMY");
+                });
+                u.mode = if cmy { 1.0 } else { 0.0 };
+                let (l0, l1, l2) = if cmy { ("C", "M", "Y") } else { ("R", "G", "B") };
+                ui.add(egui::Slider::new(&mut u.r_offset[0], -r..=r).text(format!("{l0} x")));
+                ui.add(egui::Slider::new(&mut u.r_offset[1], -r..=r).text(format!("{l0} y")));
+                ui.add(egui::Slider::new(&mut u.g_offset[0], -r..=r).text(format!("{l1} x")));
+                ui.add(egui::Slider::new(&mut u.g_offset[1], -r..=r).text(format!("{l1} y")));
+                ui.add(egui::Slider::new(&mut u.b_offset[0], -r..=r).text(format!("{l2} x")));
+                ui.add(egui::Slider::new(&mut u.b_offset[1], -r..=r).text(format!("{l2} y")));
                 ui.add(egui::Slider::new(&mut u.strength, 0.0..=1.0).text("Strength"));
                 cycle_checkbox(ui, &mut u.cycle);
             }

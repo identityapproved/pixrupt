@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-09 — channel shift: RGB/CMY pairing mode (branch `feat/effects-channel-pairing`)
+
+Finishes the v0.2 channel-shift stretch: a channel-pairing mode toggle. RGB (existing) shifts the three primaries at their own offsets; CMY treats the three offsets as cyan/magenta/yellow shifts and rebuilds each primary from the two secondaries it belongs to (R from M+Y, G from C+Y, B from C+M, averaged). Slider labels follow the mode (R/G/B vs C/M/Y).
+
+- [ ] [`src/effects.rs`](src/effects.rs) — `ChannelShiftUniforms` gains `mode: f32` (0 = RGB, 1 = CMY), now 36 bytes (still fits the shared 64-byte buffer; all-f32, no Pod padding). Default `mode: 0.0`. UI: a `Pairing` RGB/CMY `selectable_value` pair; offset slider labels switch R/G/B ↔ C/M/Y with the mode.
+- [ ] [`shaders/chnlshft.wgsl`](shaders/chnlshft.wgsl) — `Uniforms` gains `mode: f32`; `fs_main` takes the three shifted samples once, then branches on `mode`: RGB picks each primary from its own sample; CMY averages the two secondaries containing each primary.
+
 ## 2026-06-09 — UI: group effect list by category (branch `feat/ui-effect-groups`)
 
 Grouped the effect picker list under category headings (highlighted: strong + accent color). Two groups: "channel & split" (chromatic, channel shift) and "color & tone" (invert, grayscale, hue, saturation, brightness, contrast).
