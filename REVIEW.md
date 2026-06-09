@@ -6,6 +6,12 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-09 — UI: effect list instead of dropdown (branch `feat/ui-effect-list`)
+
+Replaced the `Effect` ComboBox with an always-visible clickable list: one `selectable_label` per `EffectKind`, highlighting the active kind. Clicking a different row swaps in that effect's defaults (same behaviour as before). All effects now visible at a glance, no menu to open.
+
+- [ ] [`src/main.rs`](src/main.rs) — side panel: `ComboBox` effect picker → `ui.label("Effect")` + a `selectable_label` per `EffectKind::ALL`; click a non-active row to switch via `k.default_effect()`. Subtitle now reads from the (possibly just-changed) active kind.
+
 ## 2026-06-09 — v0.2: Effect trait + channel/color effects (branch `feat/effects-trait-color`)
 
 Turned the hard-coded single-effect path into a dispatch enum with an effect-selection dropdown, then added the v0.2 channel/color cluster. One WGSL file + one uniform struct per effect; the renderer builds one pipeline per `EffectKind` (shared bind-group layout, sampler, uniform buffer) — adding an effect is mechanical, no renderer rewrite. UI shows the styled id; source enum stays ascii.
