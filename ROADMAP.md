@@ -9,6 +9,11 @@ All effect names here are generic, descriptive glitch-art terminology. pixrupt
 is its own thing — not a clone of, and not positioned against, any specific
 product.
 
+Each effect leads with its **styled id** (the label shown in the UI), followed
+by the plain name in parentheses. The styled ids are display strings only — some
+use characters like `$` that are not identifier-safe; the Rust source keeps a
+clear ascii enum (e.g. `Effect::ChannelShift`) and maps it to the styled label.
+
 ## Design principles
 
 - **Shader-first.** Most effects are a single WGSL fragment shader on the wgpu
@@ -31,7 +36,7 @@ The v0.1 milestone plus several extras are already shipped:
 
 - Load image (in-app file browser), live GPU preview via an `egui_wgpu` paint
   callback.
-- **Chromatic aberration** WGSL effect: X/Y split offset + strength.
+- **`chrmabrr8`** (Chromatic aberration) WGSL effect: X/Y split offset + strength.
 - **Direct manipulation** — drag on the canvas drives the active effect through
   the `effects::CanvasDrag` trait; sliders stay in sync.
 - **Cyclic mode** toggle — wrap samples past the edge (repeat sampler) vs clamp.
@@ -53,12 +58,17 @@ the first cluster of cheap shader effects.
   output_tex, uniforms)`); the current chromatic path becomes the first impl.
   Add an effect-selection dropdown in the side panel.
 - **Effects (WGSL fragment shaders):**
-  - **Channel Shift** — generalize chromatic aberration to independent per-channel
-    UV offsets (`r_offset`, `g_offset`, `b_offset`) with a channel-pairing mode
-    (RGB / CMY / …).
-  - **Invert** — `1.0 - rgb` (full-image; brush-masked variant arrives in v0.5).
-  - **Tone adjustments** — grayscale, hue rotate, saturation, brightness,
-    contrast (standard luma/HSV ops).
+  - **`chnl$hft`** (Channel Shift) — generalize chromatic aberration to independent
+    per-channel UV offsets (`r_offset`, `g_offset`, `b_offset`) with a
+    channel-pairing mode (RGB / CMY / …).
+  - **`1nvrt`** (Invert) — `1.0 - rgb` (full-image; brush-masked variant arrives in
+    v0.5).
+  - **Tone adjustments** (standard luma/HSV ops):
+    - **`d3z2luma`** (Grayscale) — desaturate to luma.
+    - **`h3u$hft`** (Hue rotate) — rotate hue around the color wheel.
+    - **`s4tr8`** (Saturation) — scale chroma.
+    - **`br1ghtns`** (Brightness) — additive/multiplicative luma.
+    - **`cntrst`** (Contrast) — expand/compress around mid-gray.
 
 ## v0.3 — Distortion & displacement
 
@@ -68,16 +78,17 @@ the first cluster of cheap shader effects.
   `#[repr(C)]` struct + one WGSL file + register), so adding an effect is
   mechanical.
 - **Effects:**
-  - **Wave / Sine Distortion** — `uv.x += sin(uv.y * freq + phase) * amplitude`;
-    axis-selectable.
-  - **Block Displace** — quantize UV to a block grid, hash each block, offset by
-    `hash * displacement`. Uniforms: block size, displacement, seed.
-  - **Pixelate** — `uv = floor(uv * n) / n`. Full-frame now; brush variant in v0.5.
-  - **Palette Quantize / Mosaic** — pixelate with a configurable color count and
-    optional grain/diffuse pre-pass.
-  - **Mirror / Reflect** — UV reflection across a configurable line.
-  - **Warp** — radial-falloff UV displacement at a clicked point (brush-driven
-    accumulation in v0.5).
+  - **`w4v3`** (Wave / Sine Distortion) — `uv.x += sin(uv.y * freq + phase) *
+    amplitude`; axis-selectable.
+  - **`blkdsp`** (Block Displace) — quantize UV to a block grid, hash each block,
+    offset by `hash * displacement`. Uniforms: block size, displacement, seed.
+  - **`pxl8`** (Pixelate) — `uv = floor(uv * n) / n`. Full-frame now; brush variant
+    in v0.5.
+  - **`palm0$`** (Palette Quantize / Mosaic) — pixelate with a configurable color
+    count and optional grain/diffuse pre-pass.
+  - **`mrr`** (Mirror / Reflect) — UV reflection across a configurable line.
+  - **`w4rp`** (Warp) — radial-falloff UV displacement at a clicked point
+    (brush-driven accumulation in v0.5).
 
 ## v0.4 — Effect-chain pipeline + undo/redo — **KEYSTONE**
 
@@ -92,9 +103,9 @@ the first cluster of cheap shader effects.
     snapshot uniforms only (not textures); debounce rapid slider changes.
   - **Project file** — `.pixrupt` = versioned JSON (image path/hash + ordered
     effect list + uniforms + canvas size).
-- **Effects (cheap once the stack exists):** Scanlines / CRT, Halftone (Bayer +
-  dot-screen), Dither (ordered Bayer; error-diffusion is CPU, see v0.6),
-  Threshold (1-bit luma cut).
+- **Effects (cheap once the stack exists):** **`crt`** (Scanlines / CRT), **`hlft`**
+  (Halftone — Bayer + dot-screen), **`dthr`** (Dither — ordered Bayer;
+  error-diffusion is CPU, see v0.6), **`thrsh`** (Threshold — 1-bit luma cut).
 
 ## v0.5 — Brush-mask system + painted effects
 
@@ -103,9 +114,10 @@ the first cluster of cheap shader effects.
 - **Architecture:** an `R8` mask texture per effect, painted via mouse drag;
   brush settings (radius, hardness, flow, additive vs clamped accumulation);
   each stack entry gets an optional mask the shader multiplies against.
-- **Effects:** Bloom/Burn (mask-driven saturation + bloom), accumulated Warp
-  ("warp map" texture), Slice Repeat (sample a 1-D slice and stretch along the
-  drag vector), painted Invert / Channel Shift.
+- **Effects:** **`bl00mbrn`** (Bloom/Burn — mask-driven saturation + bloom),
+  accumulated **`w4rp`** (Warp — "warp map" texture), **`sl1c3rpt`** (Slice Repeat —
+  sample a 1-D slice and stretch along the drag vector), painted **`1nvrt`** /
+  **`chnl$hft`**.
 
 ## v0.6 — Pixel sort + analog pack (CPU-effect support)
 
@@ -115,17 +127,18 @@ the first cluster of cheap shader effects.
   CPU-side, in which case the orchestrator does `read_texture → CPU work →
   write_texture`. Opt-in so GPU throughput is preserved for shader effects.
 - **Effects:**
-  - **Pixel Sort** (CPU, `rayon` per row/column) — find runs of pixels above/below
-    a brightness/saturation/hue threshold, sort each run by a chosen key.
-    Threshold modes: by light, dark, bright-run, dark-run. Uniforms: direction,
-    key, threshold, min/max run length.
-  - **Analog Tape** — composite shader: chroma bleed (blur Cb/Cr horizontally),
-    horizontal jitter, a head-switch tear band, fixed tape grain.
-  - **Directional Smear** — iterative ping-pong; `current = mix(previous, current,
-    decay)` displaced along a chosen direction; optional fade-to-gray variant.
-  - **Channel Smear** — directional smear per channel, no gray fade.
-  - **Moiré** — frequency-grid interference (`cos(uv.x*fx) * cos(uv.y*fy)`) mixed
-    with the source.
+  - **`pxlsrt`** (Pixel Sort) (CPU, `rayon` per row/column) — find runs of pixels
+    above/below a brightness/saturation/hue threshold, sort each run by a chosen
+    key. Threshold modes: by light, dark, bright-run, dark-run. Uniforms:
+    direction, key, threshold, min/max run length.
+  - **`t4p3`** (Analog Tape) — composite shader: chroma bleed (blur Cb/Cr
+    horizontally), horizontal jitter, a head-switch tear band, fixed tape grain.
+  - **`m0sh`** (Directional Smear) — iterative ping-pong; `current = mix(previous,
+    current, decay)` displaced along a chosen direction; optional fade-to-gray
+    variant.
+  - **`chnlsmr`** (Channel Smear) — directional smear per channel, no gray fade.
+  - **`1ntrf3rns`** (Moiré) — frequency-grid interference (`cos(uv.x*fx) *
+    cos(uv.y*fy)`) mixed with the source.
 
 ## v0.7 — Pseudo-3D heightfield family
 
@@ -133,8 +146,9 @@ the first cluster of cheap shader effects.
 
 - **Architecture:** add a render-target type per effect (`Texture2D` vs
   `Mesh3D`); 3D effects request a depth buffer, allocated only on demand.
-- **Effects:** a shared vertex+fragment shader pair parameterized by render mode
-  (**lines / mesh-grid / point-cloud / solid-extrusion**); the image is a
+- **Effects:** **`zmap`** (heightfield 3D) — a shared vertex+fragment shader pair
+  parameterized by render mode (**`lnz`** lines / **`grd`** mesh-grid / **`d0tz`**
+  point-cloud / **`sld`** solid-extrusion); the image is a
   luminance height-map over a tessellated quad; color by source, a chosen
   foreground color, or a spectral LUT. Orbit + zoom camera via drag. Optional
   transparent extrusion.
@@ -144,26 +158,28 @@ the first cluster of cheap shader effects.
 **Goal:** the color/geometry pass.
 
 - **Effects:**
-  - **Gradient Map** — luma-indexed 1-D LUT; two-color custom + preset gradients;
-    optional grain pre-pass.
-  - **Subpixel Grid** — sample the source at sub-pixel offsets weighted by an
-    RGB-stripe / triad mask; multiple stripe modes.
-  - **Edge Detect** — Sobel/Scharr; colorize by edge angle or a single color;
-    invert toggle.
-  - **Flood Gradient Fill** (CPU) — click to seed, tolerance slider, replace the
-    region with a vertical two-color gradient.
-  - **Hue Rotate** — slider-driven HSV rotation.
-  - **Reflective Polygon Overlay** — draggable/resizable polygon that samples the
-    image with a slight normal-map warp; background darken/solid-fill outside it.
+  - **`lut`** (Gradient Map) — luma-indexed 1-D LUT; two-color custom + preset
+    gradients; optional grain pre-pass.
+  - **`sbpx`** (Subpixel Grid) — sample the source at sub-pixel offsets weighted by
+    an RGB-stripe / triad mask; multiple stripe modes.
+  - **`outln`** (Edge Detect) — Sobel/Scharr; colorize by edge angle or a single
+    color; invert toggle.
+  - **`fl00d`** (Flood Gradient Fill) (CPU) — click to seed, tolerance slider,
+    replace the region with a vertical two-color gradient.
+  - **`h3u$hft`** (Hue Rotate) — slider-driven HSV rotation.
+  - **`prsm`** (Reflective Polygon Overlay) — draggable/resizable polygon that
+    samples the image with a slight normal-map warp; background darken/solid-fill
+    outside it.
 
 ## v0.9 — Text + collage + frames + preset library
 
 **Goal:** finish the composition surface.
 
-- **Features:** multi-line, multi-font text overlay (bundled CRT/pixel/monospace
-  fonts) with color/size/position/rotation; second-image layer (collage) with
-  blend mode, opacity, and chroma-key removal; frame mode (pipeline output as a
-  frame around a second image); bundled `.pixrupt` preset library; UI grouping
+- **Features:** **`txt`** — multi-line, multi-font text overlay (bundled
+  CRT/pixel/monospace fonts) with color/size/position/rotation; **`c0mp`** —
+  second-image layer (collage) with blend mode, opacity, and chroma-key removal;
+  **`frm`** — frame mode (pipeline output as a frame around a second image);
+  bundled `.pixrupt` preset library; UI grouping
   of effects by category (Channel / Distortion / Analog / 3D / Color /
   Halftone-Dither / Painted), with an alphabetical toggle.
 
@@ -173,28 +189,28 @@ the first cluster of cheap shader effects.
 
 - **Effects (all CPU, via the v0.6 hook; cache the encode/decode round-trip and
   debounce on a worker thread):**
-  - **JPEG corruption** — re-encode the canvas, bit-flip/byte-shift random
+  - **`jpgx`** (JPEG corruption) — re-encode the canvas, bit-flip/byte-shift random
     non-header bytes (respect segment markers to keep a "valid-invalid" file),
     decode back. Presets: block bleed, chroma smear, macroblock drift.
-  - **PNG stream corruption** — re-encode, swap filter bytes on random
+  - **`pngx`** (PNG stream corruption) — re-encode, swap filter bytes on random
     scanlines, optionally truncate IDAT, decode back (long horizontal streaks).
-  - **Raw Byte Bend** — run the raw image bytes through small built-in DSP
-    (echo, low-pass, reverb) and write back — the real "audio-tool on a bitmap"
-    technique.
-  - **ASCII Mosaic** — downscale to character cells, pick a glyph per cell by
-    luma, render with a bundled monospace font.
-  - **Emoji Mosaic** — same, using a precomputed emoji-color lookup table.
+  - **`bytbnd`** (Raw Byte Bend) — run the raw image bytes through small built-in
+    DSP (echo, low-pass, reverb) and write back — the real "audio-tool on a
+    bitmap" technique.
+  - **`4sc11`** (ASCII Mosaic) — downscale to character cells, pick a glyph per cell
+    by luma, render with a bundled monospace font.
+  - **`3moj`** (Emoji Mosaic) — same, using a precomputed emoji-color lookup table.
 
 ## v0.11 — Aesthetic preset packs
 
 **Goal:** one-click finishing looks, mostly compositions of earlier effects.
 
-- **Effects/presets:** refined Threshold (adjustable colors + soft variant);
-  night-vision (green tint + highlight bloom + lifted blacks + scanlines +
-  grain); grunge/lo-fi (heavy grain, blown highlights, crushed blacks, NTSC
-  chroma bleed, occasional tear, desaturated palette); cyberpunk / vaporwave
-  (gradient map + chromatic aberration + scanlines). Shipped as `.pixrupt`
-  presets.
+- **Effects/presets:** refined **`thrsh`** (Threshold — adjustable colors + soft
+  variant); **`n1ghtv1$`** (night-vision — green tint + highlight bloom + lifted
+  blacks + scanlines + grain); **`l0fi`** (grunge/lo-fi — heavy grain, blown
+  highlights, crushed blacks, NTSC chroma bleed, occasional tear, desaturated
+  palette); **`v4por`** (cyberpunk / vaporwave — gradient map + chromatic
+  aberration + scanlines). Shipped as `.pixrupt` presets.
 
 ## v1.0 — Polish + packaging
 

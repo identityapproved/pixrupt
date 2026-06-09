@@ -6,6 +6,17 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-09 — Apply chosen effect ids to roadmap (branch `docs/roadmap`)
+
+User picked the styled ids in `NAMING.md`; applied them into the roadmap.
+
+- [ ] [`ROADMAP.md`](ROADMAP.md) — each effect bullet now leads with its chosen styled id + plain name in parens (`chrmabrr8`, `chnl$hft`, `1nvrt`, tone ops `d3z2luma`/`h3u$hft`/`s4tr8`/`br1ghtns`/`cntrst`, `w4v3`, `blkdsp`, `pxl8`, `palm0$`, `mrr`, `w4rp`, `crt`, `hlft`, `dthr`, `thrsh`, `bl00mbrn`, `sl1c3rpt`, `pxlsrt`, `t4p3`, `m0sh`, `chnlsmr`, `1ntrf3rns`, `zmap`+`lnz`/`grd`/`d0tz`/`sld`, `lut`, `sbpx`, `outln`, `fl00d`, `prsm`, `txt`, `c0mp`, `frm`, `jpgx`, `pngx`, `bytbnd`, `4sc11`, `3moj`, `n1ghtv1$`, `l0fi`, `v4por`). Added a note that styled ids are display-only; source enum stays ascii.
+- [ ] [`NAMING.md`](NAMING.md) — user-filled selections (boxes ticked).
+
+## 2026-06-08 — Effect naming worksheet (branch `docs/roadmap`)
+
+- [ ] [`NAMING.md`](NAMING.md) — checkbox worksheet of styled (lowercase, vowel-dropped, light-leet) id suggestions per effect, for the user to manually pick. Originals only (avoids other apps' tokens). To be applied to ROADMAP/code once chosen.
+
 ## 2026-06-08 — Roadmap (brand-clean, generic naming) (branch `docs/roadmap`)
 
 Distilled the research notes into an own-voice roadmap; removed all third-party product/brand references and proprietary/trademarked effect names so there's no legal exposure. (The raw research artifact `compass_artifact_*.md` was deleted from the repo, not committed.)
