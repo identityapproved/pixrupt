@@ -434,6 +434,62 @@ impl Effect {
         }
     }
 
+    /// Return a copy with every slider-backed magnitude multiplied by `m`,
+    /// leaving toggle fields (axis / cycle / mode) and padding untouched. The
+    /// app applies this just before handing uniforms to the GPU, so the sliders
+    /// keep showing their base values while the effect runs `m`× stronger and
+    /// can exceed the normal slider range.
+    pub fn scaled(self, m: f32) -> Effect {
+        match self {
+            Effect::Chromatic(mut u) => {
+                u.offset[0] *= m;
+                u.offset[1] *= m;
+                u.strength *= m;
+                Effect::Chromatic(u)
+            }
+            Effect::ChannelShift(mut u) => {
+                u.r_offset[0] *= m;
+                u.r_offset[1] *= m;
+                u.g_offset[0] *= m;
+                u.g_offset[1] *= m;
+                u.b_offset[0] *= m;
+                u.b_offset[1] *= m;
+                u.strength *= m;
+                Effect::ChannelShift(u)
+            }
+            Effect::Invert(mut u) => {
+                u.amount *= m;
+                Effect::Invert(u)
+            }
+            Effect::Grayscale(mut u) => {
+                u.amount *= m;
+                Effect::Grayscale(u)
+            }
+            Effect::HueRotate(mut u) => {
+                u.angle *= m;
+                Effect::HueRotate(u)
+            }
+            Effect::Saturation(mut u) => {
+                u.sat *= m;
+                Effect::Saturation(u)
+            }
+            Effect::Brightness(mut u) => {
+                u.brightness *= m;
+                Effect::Brightness(u)
+            }
+            Effect::Contrast(mut u) => {
+                u.contrast *= m;
+                Effect::Contrast(u)
+            }
+            Effect::Wave(mut u) => {
+                u.amplitude *= m;
+                u.freq *= m;
+                u.phase *= m;
+                Effect::Wave(u)
+            }
+        }
+    }
+
     /// Reset the current effect to its defaults (keeps the active kind).
     pub fn reset(&mut self) {
         *self = self.kind().default_effect();
