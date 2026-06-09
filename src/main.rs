@@ -53,6 +53,11 @@ struct Pixrupt {
     /// dropdown + sliders. Copied into the paint callback each frame and
     /// written to the GPU uniform buffer.
     effect: Effect,
+    /// Global value multiplier (x1..x5). Scales the active effect's
+    /// slider-backed params just before they reach the GPU (see
+    /// `Effect::scaled`), so an effect can be pushed past its slider range
+    /// without moving every slider. Toggles (axis/cycle/mode) are unaffected.
+    multiplier: f32,
     /// Loaded image dimensions in pixels. Drives the canvas aspect ratio so the
     /// preview is letterboxed, not stretched.
     image_size: [u32; 2],
@@ -125,6 +130,7 @@ impl Pixrupt {
         let (w, h) = (512u32, 512u32);
         Self {
             effect: Effect::default(),
+            multiplier: 1.0,
             image_size: [w, h],
             pending_upload: Some(TextureUpload {
                 rgba: renderer::default_image(w, h),
@@ -158,7 +164,7 @@ impl Pixrupt {
                 self.error = Some("Save failed: renderer not initialized".to_string());
                 return;
             };
-            match res.render_to_rgba(&rs.device, &rs.queue, w, h, self.effect) {
+            match res.render_to_rgba(&rs.device, &rs.queue, w, h, self.effect.scaled(self.multiplier)) {
                 Ok(rgba) => rgba,
                 Err(e) => {
                     self.error = Some(format!("Save failed: {e}"));
@@ -285,6 +291,18 @@ impl eframe::App for Pixrupt {
                 // new values reach the GPU through the paint callback this same
                 // frame.
                 self.effect.ui(ui);
+                ui.separator();
+                // Global value multiplier. Scales the slider-backed params on
+                // their way to the GPU (sliders keep their base values), so an
+                // effect can be pushed past its normal range. Toggles are not
+                // scaled.
+                egui::ComboBox::from_label("Multiplier")
+                    .selected_text(format!("x{}", self.multiplier as i32))
+                    .show_ui(ui, |ui| {
+                        for m in 1..=5 {
+                            ui.selectable_value(&mut self.multiplier, m as f32, format!("x{m}"));
+                        }
+                    });
                 // Restore this effect's defaults.
                 if ui.button("Reset").clicked() {
                     self.effect.reset();
@@ -337,7 +355,7 @@ impl eframe::App for Pixrupt {
             ui.painter().add(egui_wgpu::Callback::new_paint_callback(
                 rect,
                 EffectCallback {
-                    effect: self.effect,
+                    effect: self.effect.scaled(self.multiplier),
                     upload: self.pending_upload.take(),
                 },
             ));

@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-09 — value multiplier dropdown (branch `feat/ui-value-multiplier`)
+
+Added a global value multiplier (x1..x5) in the side panel. Scales the active effect's slider-backed magnitude params on their way to the GPU; sliders keep their base values, so an effect can be pushed past its normal slider range. Toggle fields (axis / cycle / mode) are left untouched. Applies to both live preview and save.
+
+- [ ] [`src/effects.rs`](src/effects.rs) — new `Effect::scaled(self, m) -> Effect`: per-variant multiply of magnitude fields (offsets, strength, amount, angle, sat, brightness, contrast, amplitude/freq/phase), skipping flag fields and padding.
+- [ ] [`src/main.rs`](src/main.rs) — `Pixrupt.multiplier: f32` (default 1.0); `Multiplier` `ComboBox` (x1..x5) below the per-effect controls; preview callback and `save_image` now pass `self.effect.scaled(self.multiplier)` instead of the raw effect.
+
 ## 2026-06-09 — v0.3 start: wave distortion (branch `feat/effects-wave-distortion`)
 
 First v0.3 distortion effect: `w4v3` (wave). Displaces UV along one axis by a sine of the perpendicular axis; axis-selectable (horizontal/vertical), amplitude/frequency/phase sliders. Repeat sampler wraps displaced coords (no clamp). New "distortion" category in the picker list.
