@@ -181,7 +181,12 @@ impl SaveDialog {
     /// the `fallback_ext` used if the user clears the extension. When `start_dir`
     /// is `Some` (e.g. the loaded image's directory), the browser starts there;
     /// otherwise it keeps the last-used directory. Idempotent.
-    pub fn open(&mut self, suggested_name: String, fallback_ext: String, start_dir: Option<PathBuf>) {
+    pub fn open(
+        &mut self,
+        suggested_name: String,
+        fallback_ext: String,
+        start_dir: Option<PathBuf>,
+    ) {
         self.filename = suggested_name;
         self.fallback_ext = fallback_ext;
         if let Some(dir) = start_dir {

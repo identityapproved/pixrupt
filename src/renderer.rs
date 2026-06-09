@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::collections::HashMap;
+
 use eframe::egui;
 use eframe::egui_wgpu;
 use eframe::wgpu;
 
-use crate::effects::ChromaticUniforms;
+use crate::effects::{Effect, EffectKind};
 
 /// CPU-side image awaiting GPU upload (set when a new image is loaded).
 pub struct TextureUpload {
@@ -13,16 +15,27 @@ pub struct TextureUpload {
     pub height: u32,
 }
 
+/// Size of the shared uniform buffer. One buffer serves every effect; it is
+/// sized to the largest uniform struct (channel shift, 32 bytes) rounded up.
+/// Each effect writes its own bytes; the shader reads only its struct's worth.
+const UNIFORM_BUFFER_SIZE: u64 = 64;
+
+/// The on-screen + offscreen pipeline pair for one effect. Both use the same
+/// shader and layout; only the color-target format differs.
+struct EffectPipeline {
+    onscreen: wgpu::RenderPipeline,
+    offscreen: wgpu::RenderPipeline,
+}
+
 /// GPU resources built once and stashed in egui's callback type-map.
 ///
-/// Generic over "the current uniform buffer" rather than baking in
-/// chromatic-aberration fields: a second effect = another WGSL file + uniform
-/// struct, not a renderer rewrite.
+/// Generic over the active effect: one pipeline per [`EffectKind`] (all sharing
+/// one bind-group layout, sampler, and uniform buffer). Adding an effect = a
+/// WGSL file + a uniform struct + an `EffectKind` variant, not a renderer
+/// rewrite.
 pub struct RenderResources {
-    /// On-screen pipeline, targeting the egui surface format.
-    pipeline: wgpu::RenderPipeline,
-    /// Offscreen pipeline, targeting [`SAVE_FORMAT`] for PNG export.
-    offscreen_pipeline: wgpu::RenderPipeline,
+    /// One pipeline pair per effect, keyed by kind.
+    pipelines: HashMap<EffectKind, EffectPipeline>,
     bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     uniform_buffer: wgpu::Buffer,
@@ -36,7 +49,7 @@ pub struct RenderResources {
 pub const SAVE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 /// Build the effect render pipeline for a given color-target format. Same
-/// fullscreen-triangle shader and layout; only the target format differs
+/// fullscreen-triangle entry points and layout; only the target format differs
 /// between the on-screen and offscreen variants.
 fn build_pipeline(
     device: &wgpu::Device,
@@ -74,11 +87,6 @@ fn build_pipeline(
 
 impl RenderResources {
     pub fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("chromatic"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/chromatic.wgsl").into()),
-        });
-
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("pixrupt.bind_group_layout"),
             entries: &[
@@ -120,15 +128,35 @@ impl RenderResources {
             push_constant_ranges: &[],
         });
 
-        let pipeline =
-            build_pipeline(device, &pipeline_layout, &shader, target_format, "pixrupt.pipeline");
-        let offscreen_pipeline = build_pipeline(
-            device,
-            &pipeline_layout,
-            &shader,
-            SAVE_FORMAT,
-            "pixrupt.offscreen_pipeline",
-        );
+        // Build a pipeline pair per effect from its WGSL source.
+        let mut pipelines = HashMap::new();
+        for kind in EffectKind::ALL {
+            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(kind.label()),
+                source: wgpu::ShaderSource::Wgsl(kind.shader_source().into()),
+            });
+            let onscreen = build_pipeline(
+                device,
+                &pipeline_layout,
+                &shader,
+                target_format,
+                "pixrupt.pipeline",
+            );
+            let offscreen = build_pipeline(
+                device,
+                &pipeline_layout,
+                &shader,
+                SAVE_FORMAT,
+                "pixrupt.offscreen_pipeline",
+            );
+            pipelines.insert(
+                kind,
+                EffectPipeline {
+                    onscreen,
+                    offscreen,
+                },
+            );
+        }
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("pixrupt.sampler"),
@@ -144,14 +172,13 @@ impl RenderResources {
 
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("pixrupt.uniforms"),
-            size: std::mem::size_of::<ChromaticUniforms>() as u64,
+            size: UNIFORM_BUFFER_SIZE,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
 
         Self {
-            pipeline,
-            offscreen_pipeline,
+            pipelines,
             bind_group_layout,
             sampler,
             uniform_buffer,
@@ -159,9 +186,9 @@ impl RenderResources {
         }
     }
 
-    /// Render the loaded image through the effect into an offscreen texture at
-    /// its native resolution and read it back as tightly-packed RGBA8 bytes
-    /// (`width * height * 4`), ready to encode as PNG.
+    /// Render the loaded image through the given effect into an offscreen
+    /// texture at its native resolution and read it back as tightly-packed
+    /// RGBA8 bytes (`width * height * 4`), ready to encode as PNG.
     ///
     /// Returns `Err` if no image is loaded. Blocks on GPU readback.
     pub fn render_to_rgba(
@@ -170,15 +197,17 @@ impl RenderResources {
         queue: &wgpu::Queue,
         width: u32,
         height: u32,
-        params: ChromaticUniforms,
+        effect: Effect,
     ) -> Result<Vec<u8>, String> {
-        let bind_group = self
-            .bind_group
-            .as_ref()
-            .ok_or("no image loaded to save")?;
+        let bind_group = self.bind_group.as_ref().ok_or("no image loaded to save")?;
+        let pipeline = &self
+            .pipelines
+            .get(&effect.kind())
+            .ok_or("effect pipeline missing")?
+            .offscreen;
 
-        // Render with the requested params (same as the live preview).
-        queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&params));
+        // Render with the requested effect params (same as the live preview).
+        queue.write_buffer(&self.uniform_buffer, 0, effect.uniform_bytes());
 
         let size = wgpu::Extent3d {
             width,
@@ -209,8 +238,9 @@ impl RenderResources {
             mapped_at_creation: false,
         });
 
-        let mut encoder =
-            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("pixrupt.save") });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("pixrupt.save"),
+        });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("pixrupt.save_pass"),
@@ -226,7 +256,7 @@ impl RenderResources {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            pass.set_pipeline(&self.offscreen_pipeline);
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(0, bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
@@ -329,13 +359,13 @@ impl RenderResources {
 }
 
 /// Per-frame paint callback: writes uniforms, optionally (re)uploads the image,
-/// then draws the fullscreen triangle through the effect shader.
-pub struct ChromaticCallback {
-    pub params: ChromaticUniforms,
+/// then draws the fullscreen triangle through the active effect's shader.
+pub struct EffectCallback {
+    pub effect: Effect,
     pub upload: Option<TextureUpload>,
 }
 
-impl egui_wgpu::CallbackTrait for ChromaticCallback {
+impl egui_wgpu::CallbackTrait for EffectCallback {
     fn prepare(
         &self,
         device: &wgpu::Device,
@@ -345,7 +375,7 @@ impl egui_wgpu::CallbackTrait for ChromaticCallback {
         resources: &mut egui_wgpu::CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
         let res: &mut RenderResources = resources.get_mut().unwrap();
-        queue.write_buffer(&res.uniform_buffer, 0, bytemuck::bytes_of(&self.params));
+        queue.write_buffer(&res.uniform_buffer, 0, self.effect.uniform_bytes());
         if let Some(up) = &self.upload {
             res.upload_texture(device, queue, up);
         }
@@ -359,8 +389,10 @@ impl egui_wgpu::CallbackTrait for ChromaticCallback {
         resources: &egui_wgpu::CallbackResources,
     ) {
         let res: &RenderResources = resources.get().unwrap();
-        if let Some(bind_group) = &res.bind_group {
-            render_pass.set_pipeline(&res.pipeline);
+        if let (Some(bind_group), Some(pipeline)) =
+            (&res.bind_group, res.pipelines.get(&self.effect.kind()))
+        {
+            render_pass.set_pipeline(&pipeline.onscreen);
             render_pass.set_bind_group(0, bind_group, &[]);
             render_pass.draw(0..3, 0..1);
         }
@@ -368,7 +400,7 @@ impl egui_wgpu::CallbackTrait for ChromaticCallback {
 }
 
 /// Placeholder image until the user loads one: gradient + checkerboard so the
-/// chromatic split is visible.
+/// effects are visible.
 pub fn default_image(w: u32, h: u32) -> Vec<u8> {
     let mut buf = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
@@ -381,4 +413,29 @@ pub fn default_image(w: u32, h: u32) -> Vec<u8> {
         }
     }
     buf
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wgpu::naga;
+
+    /// Every effect's WGSL must parse and pass naga validation, including the
+    /// uniform address-space layout rules. This catches a malformed shader (or
+    /// a uniform struct that doesn't match its WGSL block) without needing a
+    /// GPU/display — pipeline creation would otherwise be the first check.
+    #[test]
+    fn all_shaders_validate() {
+        let mut validator = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        );
+        for kind in EffectKind::ALL {
+            let module = naga::front::wgsl::parse_str(kind.shader_source())
+                .unwrap_or_else(|e| panic!("{} failed to parse: {e}", kind.label()));
+            validator
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{} failed validation: {e}", kind.label()));
+        }
+    }
 }

@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+//! Effect parameter structs, GPU uniform layouts, and the [`Effect`] dispatch
+//! enum that ties them to the renderer and the UI.
+//!
+//! Each effect owns a `#[repr(C)]` + `bytemuck::Pod` uniform struct whose field
+//! layout matches the `Uniforms` block of its WGSL shader exactly (pad to
+//! 16-byte / vec4-friendly alignment). Adding an effect is mechanical: add the
+//! struct here, a `shaders/<id>.wgsl` file, a variant to [`Effect`] /
+//! [`EffectKind`], and wire the match arms. The renderer stays generic — it
+//! builds one pipeline per [`EffectKind`] and writes whatever bytes the active
+//! effect hands it.
+
 use bytemuck::{Pod, Zeroable};
+use eframe::egui;
 
 /// Effects whose parameters can be manipulated by dragging on the canvas
 /// implement this. `du`/`dv` are normalized drag deltas in image space
@@ -12,10 +24,10 @@ pub trait CanvasDrag {
     fn drag(&mut self, du: f32, dv: f32);
 }
 
-/// Half-range of each chromatic offset slider (UV space). The sampler repeats
-/// with period 1.0, so every distinct split lives in `[-0.5, 0.5]`; the slider
-/// spans exactly one period. Drag is not bounded by this — it wraps (see
-/// [`wrap_unit`]).
+/// Half-range of each chromatic / channel-shift offset slider (UV space). The
+/// sampler repeats with period 1.0, so every distinct split lives in
+/// `[-0.5, 0.5]`; the slider spans exactly one period. Drag is not bounded by
+/// this — it wraps (see [`wrap_unit`]).
 pub const CHROMATIC_OFFSET_RANGE: f32 = 0.5;
 
 /// Wrap a UV offset into `(-0.5, 0.5]` (period 1.0). Because the texture
@@ -25,10 +37,11 @@ fn wrap_unit(v: f32) -> f32 {
     v - (v + 0.5).floor()
 }
 
-/// Uniforms for the chromatic-aberration effect.
-///
-/// Layout must match the WGSL `Uniforms` struct exactly: two f32s of offset,
-/// one f32 strength, one f32 cycle flag — 16 bytes (vec4 alignment).
+// ---------------------------------------------------------------------------
+// Per-effect uniform structs. Each maps 1:1 to a WGSL `Uniforms` block.
+// ---------------------------------------------------------------------------
+
+/// `chrmabrr8` — chromatic aberration. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct ChromaticUniforms {
@@ -59,5 +72,375 @@ impl CanvasDrag for ChromaticUniforms {
     fn drag(&mut self, du: f32, dv: f32) {
         self.offset[0] = wrap_unit(self.offset[0] + du);
         self.offset[1] = wrap_unit(self.offset[1] + dv);
+    }
+}
+
+/// `chnl$hft` — channel shift: independent per-channel UV offset. 32 bytes.
+/// vec2 fields are 8-byte aligned in WGSL; placing them at offsets 0/8/16
+/// keeps the Rust `[f32; 2]` layout (4-byte align) byte-identical.
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct ChannelShiftUniforms {
+    pub r_offset: [f32; 2],
+    pub g_offset: [f32; 2],
+    pub b_offset: [f32; 2],
+    /// Overall multiplier (0.0..1.0).
+    pub strength: f32,
+    /// Cycle flag (see [`ChromaticUniforms::cycle`]).
+    pub cycle: f32,
+}
+
+impl Default for ChannelShiftUniforms {
+    fn default() -> Self {
+        // A 3-way fan, not a symmetric R/B split: R goes right, G drops down,
+        // B goes left. The non-zero *green* offset is what sets this apart from
+        // chromatic aberration (which can only split R/B around a fixed green).
+        Self {
+            r_offset: [0.02, 0.0],
+            g_offset: [0.0, 0.01],
+            b_offset: [-0.02, 0.0],
+            strength: 1.0,
+            cycle: 0.0,
+        }
+    }
+}
+
+impl CanvasDrag for ChannelShiftUniforms {
+    /// Drag fans all three channels out along the drag vector, each by a
+    /// different amount: R follows fully, G follows perpendicular at half, B
+    /// goes opposite. Because green moves too, a drag leaves a three-colour
+    /// trail rather than chromatic's two-colour symmetric split. Each component
+    /// wraps independently (period 1.0), so the drag is effectively infinite.
+    fn drag(&mut self, du: f32, dv: f32) {
+        self.r_offset[0] = wrap_unit(self.r_offset[0] + du);
+        self.r_offset[1] = wrap_unit(self.r_offset[1] + dv);
+        // Green tracks the perpendicular of the drag (half strength) so it
+        // streaks across the R/B axis instead of along it.
+        self.g_offset[0] = wrap_unit(self.g_offset[0] - dv * 0.5);
+        self.g_offset[1] = wrap_unit(self.g_offset[1] + du * 0.5);
+        self.b_offset[0] = wrap_unit(self.b_offset[0] - du);
+        self.b_offset[1] = wrap_unit(self.b_offset[1] - dv);
+    }
+}
+
+/// `1nvrt` — invert. Single scalar + padding to one vec4 (16 bytes). The other
+/// scalar color ops share this exact layout but keep distinct named types so
+/// each effect's parameter reads clearly at the call site.
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct InvertUniforms {
+    /// Mix between source (0.0) and fully inverted (1.0).
+    pub amount: f32,
+    pub _pad: [f32; 3],
+}
+
+impl Default for InvertUniforms {
+    fn default() -> Self {
+        Self {
+            amount: 1.0,
+            _pad: [0.0; 3],
+        }
+    }
+}
+
+/// `d3z2luma` — grayscale (luma desaturate).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct GrayscaleUniforms {
+    /// Mix between source (0.0) and full luma gray (1.0).
+    pub amount: f32,
+    pub _pad: [f32; 3],
+}
+
+impl Default for GrayscaleUniforms {
+    fn default() -> Self {
+        Self {
+            amount: 1.0,
+            _pad: [0.0; 3],
+        }
+    }
+}
+
+/// `h3u$hft` — hue rotate (luminance-preserving, radians).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct HueUniforms {
+    /// Rotation angle in radians.
+    pub angle: f32,
+    pub _pad: [f32; 3],
+}
+
+impl Default for HueUniforms {
+    fn default() -> Self {
+        Self {
+            angle: 0.0,
+            _pad: [0.0; 3],
+        }
+    }
+}
+
+/// `s4tr8` — saturation scale.
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct SaturationUniforms {
+    /// 0.0 = grayscale, 1.0 = unchanged, >1.0 = boosted.
+    pub sat: f32,
+    pub _pad: [f32; 3],
+}
+
+impl Default for SaturationUniforms {
+    fn default() -> Self {
+        Self {
+            sat: 1.0,
+            _pad: [0.0; 3],
+        }
+    }
+}
+
+/// `br1ghtns` — brightness (additive).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct BrightnessUniforms {
+    /// Added to each channel, `[-1.0, 1.0]`.
+    pub brightness: f32,
+    pub _pad: [f32; 3],
+}
+
+impl Default for BrightnessUniforms {
+    fn default() -> Self {
+        Self {
+            brightness: 0.0,
+            _pad: [0.0; 3],
+        }
+    }
+}
+
+/// `cntrst` — contrast (expand/compress around mid-gray).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct ContrastUniforms {
+    /// 1.0 = unchanged, <1.0 flattens, >1.0 steepens.
+    pub contrast: f32,
+    pub _pad: [f32; 3],
+}
+
+impl Default for ContrastUniforms {
+    fn default() -> Self {
+        Self {
+            contrast: 1.0,
+            _pad: [0.0; 3],
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Effect dispatch.
+// ---------------------------------------------------------------------------
+
+/// Tag identifying each effect, independent of its parameters. Drives the
+/// dropdown, the per-kind pipeline lookup in the renderer, and shader
+/// selection. `label` is the styled UI id; `subtitle` is the plain name.
+#[derive(Copy, Clone, PartialEq, Eq, Hash)]
+pub enum EffectKind {
+    Chromatic,
+    ChannelShift,
+    Invert,
+    Grayscale,
+    HueRotate,
+    Saturation,
+    Brightness,
+    Contrast,
+}
+
+impl EffectKind {
+    /// All effects, in dropdown order.
+    pub const ALL: [EffectKind; 8] = [
+        EffectKind::Chromatic,
+        EffectKind::ChannelShift,
+        EffectKind::Invert,
+        EffectKind::Grayscale,
+        EffectKind::HueRotate,
+        EffectKind::Saturation,
+        EffectKind::Brightness,
+        EffectKind::Contrast,
+    ];
+
+    /// Styled id shown in the UI.
+    pub fn label(self) -> &'static str {
+        match self {
+            EffectKind::Chromatic => "chrmabrr8",
+            EffectKind::ChannelShift => "chnl$hft",
+            EffectKind::Invert => "1nvrt",
+            EffectKind::Grayscale => "d3z2luma",
+            EffectKind::HueRotate => "h3u$hft",
+            EffectKind::Saturation => "s4tr8",
+            EffectKind::Brightness => "br1ghtns",
+            EffectKind::Contrast => "cntrst",
+        }
+    }
+
+    /// Plain-language name shown as a subtitle.
+    pub fn subtitle(self) -> &'static str {
+        match self {
+            EffectKind::Chromatic => "chromatic aberration",
+            EffectKind::ChannelShift => "channel shift",
+            EffectKind::Invert => "invert",
+            EffectKind::Grayscale => "grayscale",
+            EffectKind::HueRotate => "hue rotate",
+            EffectKind::Saturation => "saturation",
+            EffectKind::Brightness => "brightness",
+            EffectKind::Contrast => "contrast",
+        }
+    }
+
+    /// WGSL source for this effect's shader (compiled into one pipeline each).
+    pub fn shader_source(self) -> &'static str {
+        match self {
+            EffectKind::Chromatic => include_str!("../shaders/chromatic.wgsl"),
+            EffectKind::ChannelShift => include_str!("../shaders/chnlshft.wgsl"),
+            EffectKind::Invert => include_str!("../shaders/invert.wgsl"),
+            EffectKind::Grayscale => include_str!("../shaders/grayscale.wgsl"),
+            EffectKind::HueRotate => include_str!("../shaders/hue.wgsl"),
+            EffectKind::Saturation => include_str!("../shaders/saturation.wgsl"),
+            EffectKind::Brightness => include_str!("../shaders/brightness.wgsl"),
+            EffectKind::Contrast => include_str!("../shaders/contrast.wgsl"),
+        }
+    }
+
+    /// A fresh effect of this kind with default parameters.
+    pub fn default_effect(self) -> Effect {
+        match self {
+            EffectKind::Chromatic => Effect::Chromatic(Default::default()),
+            EffectKind::ChannelShift => Effect::ChannelShift(Default::default()),
+            EffectKind::Invert => Effect::Invert(Default::default()),
+            EffectKind::Grayscale => Effect::Grayscale(Default::default()),
+            EffectKind::HueRotate => Effect::HueRotate(Default::default()),
+            EffectKind::Saturation => Effect::Saturation(Default::default()),
+            EffectKind::Brightness => Effect::Brightness(Default::default()),
+            EffectKind::Contrast => Effect::Contrast(Default::default()),
+        }
+    }
+}
+
+/// The active effect plus its live parameters. `Copy` so it can be handed to
+/// the paint callback by value each frame, like the old single-effect path.
+#[derive(Copy, Clone)]
+pub enum Effect {
+    Chromatic(ChromaticUniforms),
+    ChannelShift(ChannelShiftUniforms),
+    Invert(InvertUniforms),
+    Grayscale(GrayscaleUniforms),
+    HueRotate(HueUniforms),
+    Saturation(SaturationUniforms),
+    Brightness(BrightnessUniforms),
+    Contrast(ContrastUniforms),
+}
+
+impl Default for Effect {
+    fn default() -> Self {
+        Effect::Chromatic(Default::default())
+    }
+}
+
+impl Effect {
+    /// Tag for the active variant.
+    pub fn kind(&self) -> EffectKind {
+        match self {
+            Effect::Chromatic(_) => EffectKind::Chromatic,
+            Effect::ChannelShift(_) => EffectKind::ChannelShift,
+            Effect::Invert(_) => EffectKind::Invert,
+            Effect::Grayscale(_) => EffectKind::Grayscale,
+            Effect::HueRotate(_) => EffectKind::HueRotate,
+            Effect::Saturation(_) => EffectKind::Saturation,
+            Effect::Brightness(_) => EffectKind::Brightness,
+            Effect::Contrast(_) => EffectKind::Contrast,
+        }
+    }
+
+    /// The active variant's uniform bytes, ready for `queue.write_buffer`.
+    /// Borrows `self`, so no allocation.
+    pub fn uniform_bytes(&self) -> &[u8] {
+        match self {
+            Effect::Chromatic(u) => bytemuck::bytes_of(u),
+            Effect::ChannelShift(u) => bytemuck::bytes_of(u),
+            Effect::Invert(u) => bytemuck::bytes_of(u),
+            Effect::Grayscale(u) => bytemuck::bytes_of(u),
+            Effect::HueRotate(u) => bytemuck::bytes_of(u),
+            Effect::Saturation(u) => bytemuck::bytes_of(u),
+            Effect::Brightness(u) => bytemuck::bytes_of(u),
+            Effect::Contrast(u) => bytemuck::bytes_of(u),
+        }
+    }
+
+    /// Reset the current effect to its defaults (keeps the active kind).
+    pub fn reset(&mut self) {
+        *self = self.kind().default_effect();
+    }
+
+    /// Forward a canvas drag to the active effect. Effects that don't support
+    /// direct manipulation ignore it.
+    pub fn drag(&mut self, du: f32, dv: f32) {
+        match self {
+            Effect::Chromatic(u) => u.drag(du, dv),
+            Effect::ChannelShift(u) => u.drag(du, dv),
+            _ => {}
+        }
+    }
+
+    /// Whether the active effect responds to canvas drags (drives the cursor
+    /// affordance and the "drag on the image" hint).
+    pub fn draggable(&self) -> bool {
+        matches!(self, Effect::Chromatic(_) | Effect::ChannelShift(_))
+    }
+
+    /// Draw the active effect's parameter controls into the side panel.
+    pub fn ui(&mut self, ui: &mut egui::Ui) {
+        let r = CHROMATIC_OFFSET_RANGE;
+        match self {
+            Effect::Chromatic(u) => {
+                ui.add(egui::Slider::new(&mut u.offset[0], -r..=r).text("X offset"));
+                ui.add(egui::Slider::new(&mut u.offset[1], -r..=r).text("Y offset"));
+                ui.add(egui::Slider::new(&mut u.strength, 0.0..=1.0).text("Strength"));
+                cycle_checkbox(ui, &mut u.cycle);
+            }
+            Effect::ChannelShift(u) => {
+                ui.add(egui::Slider::new(&mut u.r_offset[0], -r..=r).text("R x"));
+                ui.add(egui::Slider::new(&mut u.r_offset[1], -r..=r).text("R y"));
+                ui.add(egui::Slider::new(&mut u.g_offset[0], -r..=r).text("G x"));
+                ui.add(egui::Slider::new(&mut u.g_offset[1], -r..=r).text("G y"));
+                ui.add(egui::Slider::new(&mut u.b_offset[0], -r..=r).text("B x"));
+                ui.add(egui::Slider::new(&mut u.b_offset[1], -r..=r).text("B y"));
+                ui.add(egui::Slider::new(&mut u.strength, 0.0..=1.0).text("Strength"));
+                cycle_checkbox(ui, &mut u.cycle);
+            }
+            Effect::Invert(u) => {
+                ui.add(egui::Slider::new(&mut u.amount, 0.0..=1.0).text("Amount"));
+            }
+            Effect::Grayscale(u) => {
+                ui.add(egui::Slider::new(&mut u.amount, 0.0..=1.0).text("Amount"));
+            }
+            Effect::HueRotate(u) => {
+                use std::f32::consts::PI;
+                ui.add(egui::Slider::new(&mut u.angle, -PI..=PI).text("Angle (rad)"));
+            }
+            Effect::Saturation(u) => {
+                ui.add(egui::Slider::new(&mut u.sat, 0.0..=2.0).text("Saturation"));
+            }
+            Effect::Brightness(u) => {
+                ui.add(egui::Slider::new(&mut u.brightness, -1.0..=1.0).text("Brightness"));
+            }
+            Effect::Contrast(u) => {
+                ui.add(egui::Slider::new(&mut u.contrast, 0.0..=2.0).text("Contrast"));
+            }
+        }
+    }
+}
+
+/// Shared "Cycle edges (wrap)" checkbox for the offset-based effects. The flag
+/// lives in the uniform as f32 (1.0 wrap / 0.0 clamp); mirror it through a bool.
+fn cycle_checkbox(ui: &mut egui::Ui, cycle: &mut f32) {
+    let mut on = *cycle >= 0.5;
+    if ui.checkbox(&mut on, "Cycle edges (wrap)").changed() {
+        *cycle = if on { 1.0 } else { 0.0 };
     }
 }
