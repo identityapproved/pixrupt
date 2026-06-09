@@ -17,11 +17,11 @@ mod effects;
 mod picker;
 mod renderer;
 
-use effects::{CanvasDrag, ChromaticUniforms, CHROMATIC_OFFSET_RANGE};
+use effects::{Effect, EffectKind};
 use eframe::egui;
 use eframe::egui_wgpu;
 use picker::{FilePicker, SaveDialog};
-use renderer::{ChromaticCallback, RenderResources, TextureUpload};
+use renderer::{EffectCallback, RenderResources, TextureUpload};
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
@@ -49,9 +49,10 @@ fn main() -> eframe::Result<()> {
 /// egui's callback type-map (see `new`); this struct only carries the small,
 /// per-frame-mutable UI/CPU state.
 struct Pixrupt {
-    /// Effect parameters, live-edited by the side-panel sliders. Copied into
-    /// the paint callback each frame and written to the GPU uniform buffer.
-    params: ChromaticUniforms,
+    /// The active effect and its parameters, live-edited by the side-panel
+    /// dropdown + sliders. Copied into the paint callback each frame and
+    /// written to the GPU uniform buffer.
+    effect: Effect,
     /// Loaded image dimensions in pixels. Drives the canvas aspect ratio so the
     /// preview is letterboxed, not stretched.
     image_size: [u32; 2],
@@ -123,7 +124,7 @@ impl Pixrupt {
         // pending upload — the first frame's callback uploads it like any load.
         let (w, h) = (512u32, 512u32);
         Self {
-            params: ChromaticUniforms::default(),
+            effect: Effect::default(),
             image_size: [w, h],
             pending_upload: Some(TextureUpload {
                 rgba: renderer::default_image(w, h),
@@ -157,7 +158,7 @@ impl Pixrupt {
                 self.error = Some("Save failed: renderer not initialized".to_string());
                 return;
             };
-            match res.render_to_rgba(&rs.device, &rs.queue, w, h, self.params) {
+            match res.render_to_rgba(&rs.device, &rs.queue, w, h, self.effect) {
                 Ok(rgba) => rgba,
                 Err(e) => {
                     self.error = Some(format!("Save failed: {e}"));
@@ -174,7 +175,10 @@ impl Pixrupt {
             .map(|e| e.to_lowercase())
             .unwrap_or_default();
         let result = if matches!(ext.as_str(), "jpg" | "jpeg") {
-            let rgb: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+            let rgb: Vec<u8> = rgba
+                .chunks_exact(4)
+                .flat_map(|p| [p[0], p[1], p[2]])
+                .collect();
             image::save_buffer(&path, &rgb, w, h, image::ExtendedColorType::Rgb8)
         } else {
             image::save_buffer(&path, &rgba, w, h, image::ExtendedColorType::Rgba8)
@@ -240,8 +244,11 @@ impl eframe::App for Pixrupt {
                         // Default name: pixrupt_<UTC timestamp>.<source ext>,
                         // preserving the loaded image's extension/format.
                         let name = format!("pixrupt_{}.{}", timestamp(), self.source_ext);
-                        self.save_dialog
-                            .open(name, self.source_ext.clone(), self.source_dir.clone());
+                        self.save_dialog.open(
+                            name,
+                            self.source_ext.clone(),
+                            self.source_dir.clone(),
+                        );
                     }
                 });
                 // Surface the last load/save failure, if any.
@@ -249,24 +256,32 @@ impl eframe::App for Pixrupt {
                     ui.colored_label(egui::Color32::RED, err);
                 }
                 ui.separator();
-                ui.label("Chromatic aberration");
-                ui.label("Drag on the image to move the split.");
-                // Sliders mutate `params` in place; the new values reach the GPU
-                // through the paint callback this same frame. Range spans one
-                // full repeat period; drag wraps and can exceed it momentarily.
-                let r = CHROMATIC_OFFSET_RANGE;
-                ui.add(egui::Slider::new(&mut self.params.offset[0], -r..=r).text("X offset"));
-                ui.add(egui::Slider::new(&mut self.params.offset[1], -r..=r).text("Y offset"));
-                ui.add(egui::Slider::new(&mut self.params.strength, 0.0..=1.0).text("Strength"));
-                // Cycle toggle: wrap samples past the edge vs clamp (no seam).
-                // Stored in the uniform as f32; mirror it through a bool checkbox.
-                let mut cycle = self.params.cycle >= 0.5;
-                if ui.checkbox(&mut cycle, "Cycle edges (wrap)").changed() {
-                    self.params.cycle = if cycle { 1.0 } else { 0.0 };
+                // Effect picker. Selecting a different kind swaps in that
+                // effect's defaults; the dropdown shows the styled id, the row
+                // below the plain name.
+                let mut kind = self.effect.kind();
+                egui::ComboBox::from_label("Effect")
+                    .selected_text(kind.label())
+                    .show_ui(ui, |ui| {
+                        for k in EffectKind::ALL {
+                            ui.selectable_value(&mut kind, k, k.label());
+                        }
+                    });
+                if kind != self.effect.kind() {
+                    self.effect = kind.default_effect();
                 }
-                // Restore default offsets/strength.
+                ui.label(kind.subtitle());
+                if self.effect.draggable() {
+                    ui.label("Drag on the image to move it.");
+                }
+                ui.separator();
+                // Per-effect controls. Sliders mutate the effect in place; the
+                // new values reach the GPU through the paint callback this same
+                // frame.
+                self.effect.ui(ui);
+                // Restore this effect's defaults.
                 if ui.button("Reset").clicked() {
-                    self.params = ChromaticUniforms::default();
+                    self.effect.reset();
                 }
             });
 
@@ -297,10 +312,10 @@ impl eframe::App for Pixrupt {
             // (via `CanvasDrag`) decides what the drag means.
             if response.dragged() && rect.width() > 0.0 && rect.height() > 0.0 {
                 let d = response.drag_delta();
-                self.params.drag(d.x / rect.width(), d.y / rect.height());
+                self.effect.drag(d.x / rect.width(), d.y / rect.height());
             }
-            // Grab affordance while hovering/dragging the canvas.
-            if response.hovered() || response.dragged() {
+            // Grab affordance while hovering/dragging a draggable effect.
+            if self.effect.draggable() && (response.hovered() || response.dragged()) {
                 let icon = if response.dragged() {
                     egui::CursorIcon::Grabbing
                 } else {
@@ -315,8 +330,8 @@ impl eframe::App for Pixrupt {
             // the callback; `take()` ensures each upload is consumed once.
             ui.painter().add(egui_wgpu::Callback::new_paint_callback(
                 rect,
-                ChromaticCallback {
-                    params: self.params,
+                EffectCallback {
+                    effect: self.effect,
                     upload: self.pending_upload.take(),
                 },
             ));
