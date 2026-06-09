@@ -253,6 +253,27 @@ pub enum EffectKind {
 }
 
 impl EffectKind {
+    /// Effects grouped by category, for the picker list. Each entry is a group
+    /// heading and the kinds under it, in display order. Flattening this in
+    /// order yields the same sequence as [`ALL`](EffectKind::ALL).
+    pub const CATEGORIES: &'static [(&'static str, &'static [EffectKind])] = &[
+        (
+            "channel & split",
+            &[EffectKind::Chromatic, EffectKind::ChannelShift],
+        ),
+        (
+            "color & tone",
+            &[
+                EffectKind::Invert,
+                EffectKind::Grayscale,
+                EffectKind::HueRotate,
+                EffectKind::Saturation,
+                EffectKind::Brightness,
+                EffectKind::Contrast,
+            ],
+        ),
+    ];
+
     /// All effects, in dropdown order.
     pub const ALL: [EffectKind; 8] = [
         EffectKind::Chromatic,

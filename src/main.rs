@@ -257,13 +257,23 @@ impl eframe::App for Pixrupt {
                 }
                 ui.separator();
                 // Effect picker. Click a row to switch effects; selecting a
-                // different kind swaps in that effect's defaults. Each row shows
+                // different kind swaps in that effect's defaults. Rows are
+                // grouped under highlighted category headings; each row shows
                 // the styled id, the line below the active kind's plain name.
                 ui.label("Effect");
                 let active = self.effect.kind();
-                for k in EffectKind::ALL {
-                    if ui.selectable_label(k == active, k.label()).clicked() && k != active {
-                        self.effect = k.default_effect();
+                for (group, kinds) in EffectKind::CATEGORIES {
+                    ui.add_space(2.0);
+                    // Highlighted (strong, accented) group heading.
+                    ui.label(
+                        egui::RichText::new(*group)
+                            .strong()
+                            .color(ui.visuals().hyperlink_color),
+                    );
+                    for &k in *kinds {
+                        if ui.selectable_label(k == active, k.label()).clicked() && k != active {
+                            self.effect = k.default_effect();
+                        }
                     }
                 }
                 ui.label(self.effect.kind().subtitle());
