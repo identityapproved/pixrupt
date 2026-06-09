@@ -37,6 +37,43 @@ fn wrap_unit(v: f32) -> f32 {
     v - (v + 0.5).floor()
 }
 
+/// Tiny self-contained PRNG (xorshift64*) for the randomizer. Avoids pulling in
+/// the `rand` crate for what is just "pick uniform values in a slider range".
+/// Not cryptographic — fine for glitch parameters.
+pub struct Rng(u64);
+
+impl Rng {
+    /// Seed the generator. Any non-zero seed works; a zero seed is nudged to 1
+    /// (xorshift is stuck at 0).
+    pub fn new(seed: u64) -> Self {
+        Rng(seed | 1)
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.0 = x;
+        x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+
+    /// Uniform `f32` in `[0, 1)` (24 random mantissa bits).
+    pub fn unit(&mut self) -> f32 {
+        ((self.next_u64() >> 40) as f32) / ((1u32 << 24) as f32)
+    }
+
+    /// Uniform `f32` in `[lo, hi)`.
+    pub fn range(&mut self, lo: f32, hi: f32) -> f32 {
+        lo + (hi - lo) * self.unit()
+    }
+
+    /// Random `0.0`/`1.0` flag (for the f32-encoded toggles).
+    pub fn flag(&mut self) -> f32 {
+        (self.next_u64() & 1) as f32
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Per-effect uniform structs. Each maps 1:1 to a WGSL `Uniforms` block.
 // ---------------------------------------------------------------------------
@@ -528,6 +565,51 @@ impl Effect {
                 u.displacement *= m;
                 u.seed *= m;
                 Effect::BlockDisplace(u)
+            }
+        }
+    }
+
+    /// Randomize the current effect's parameters in place (keeps the active
+    /// kind). Each slider-backed value is drawn uniformly from its UI range and
+    /// each toggle is flipped at random. Drives both the "rndm" button and a
+    /// click on the canvas.
+    pub fn randomize(&mut self, rng: &mut Rng) {
+        use std::f32::consts::PI;
+        let r = CHROMATIC_OFFSET_RANGE;
+        match self {
+            Effect::Chromatic(u) => {
+                u.offset[0] = rng.range(-r, r);
+                u.offset[1] = rng.range(-r, r);
+                u.strength = rng.range(0.0, 1.0);
+                u.cycle = rng.flag();
+            }
+            Effect::ChannelShift(u) => {
+                u.r_offset[0] = rng.range(-r, r);
+                u.r_offset[1] = rng.range(-r, r);
+                u.g_offset[0] = rng.range(-r, r);
+                u.g_offset[1] = rng.range(-r, r);
+                u.b_offset[0] = rng.range(-r, r);
+                u.b_offset[1] = rng.range(-r, r);
+                u.strength = rng.range(0.0, 1.0);
+                u.cycle = rng.flag();
+                u.mode = rng.flag();
+            }
+            Effect::Invert(u) => u.amount = rng.range(0.0, 1.0),
+            Effect::Grayscale(u) => u.amount = rng.range(0.0, 1.0),
+            Effect::HueRotate(u) => u.angle = rng.range(-PI, PI),
+            Effect::Saturation(u) => u.sat = rng.range(0.0, 2.0),
+            Effect::Brightness(u) => u.brightness = rng.range(-1.0, 1.0),
+            Effect::Contrast(u) => u.contrast = rng.range(0.0, 2.0),
+            Effect::Wave(u) => {
+                u.amplitude = rng.range(0.0, 0.2);
+                u.freq = rng.range(0.0, 100.0);
+                u.phase = rng.range(0.0, 2.0 * PI);
+                u.axis = rng.flag();
+            }
+            Effect::BlockDisplace(u) => {
+                u.blocks = rng.range(2.0, 128.0);
+                u.displacement = rng.range(0.0, 0.2);
+                u.seed = rng.range(0.0, 100.0);
             }
         }
     }

@@ -17,7 +17,7 @@ mod effects;
 mod picker;
 mod renderer;
 
-use effects::{Effect, EffectKind};
+use effects::{Effect, EffectKind, Rng};
 use eframe::egui;
 use eframe::egui_wgpu;
 use picker::{FilePicker, SaveDialog};
@@ -58,6 +58,10 @@ struct Pixrupt {
     /// `Effect::scaled`), so an effect can be pushed past its slider range
     /// without moving every slider. Toggles (axis/cycle/mode) are unaffected.
     multiplier: f32,
+    /// PRNG backing the randomizer (the "rndm" button + click-on-canvas).
+    /// Seeded once at startup; advanced on each randomize so repeated clicks
+    /// give a fresh parameter set.
+    rng: Rng,
     /// Loaded image dimensions in pixels. Drives the canvas aspect ratio so the
     /// preview is letterboxed, not stretched.
     image_size: [u32; 2],
@@ -128,9 +132,16 @@ impl Pixrupt {
         // the chromatic split is visible immediately on launch. Queued as a
         // pending upload — the first frame's callback uploads it like any load.
         let (w, h) = (512u32, 512u32);
+        // Seed the randomizer from the wall clock — good enough entropy for
+        // glitch parameters, no `rand` dependency.
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x9E37_79B9_7F4A_7C15);
         Self {
             effect: Effect::default(),
             multiplier: 1.0,
+            rng: Rng::new(seed),
             image_size: [w, h],
             pending_upload: Some(TextureUpload {
                 rgba: renderer::default_image(w, h),
@@ -286,6 +297,7 @@ impl eframe::App for Pixrupt {
                 if self.effect.draggable() {
                     ui.label("Drag on the image to move it.");
                 }
+                ui.label("Click the image to randomize.");
                 ui.separator();
                 // Per-effect controls. Sliders mutate the effect in place; the
                 // new values reach the GPU through the paint callback this same
@@ -305,10 +317,17 @@ impl eframe::App for Pixrupt {
                         .max_decimals(0)
                         .clamping(egui::SliderClamping::Always),
                 );
-                // Restore this effect's defaults.
-                if ui.button("Reset").clicked() {
-                    self.effect.reset();
-                }
+                ui.horizontal(|ui| {
+                    // Restore this effect's defaults.
+                    if ui.button("Reset").clicked() {
+                        self.effect.reset();
+                    }
+                    // Randomize all of this effect's values (same as clicking
+                    // the canvas).
+                    if ui.button("rndm").clicked() {
+                        self.effect.randomize(&mut self.rng);
+                    }
+                });
             });
 
         // Center: the GPU-rendered preview canvas.
@@ -330,7 +349,13 @@ impl eframe::App for Pixrupt {
 
             // Reserve the rect with drag sensing so the image is a direct-
             // manipulation surface, not just a static preview.
-            let (rect, response) = ui.allocate_exact_size(size, egui::Sense::drag());
+            let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+
+            // A click (press-release without a drag) randomizes the active
+            // effect's values — a fast way to explore the parameter space.
+            if response.clicked() {
+                self.effect.randomize(&mut self.rng);
+            }
 
             // Route a drag on the image to the active effect. The delta is
             // normalized by the displayed rect so it maps to image space
