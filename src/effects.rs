@@ -78,6 +78,15 @@ impl Rng {
 // Per-effect uniform structs. Each maps 1:1 to a WGSL `Uniforms` block.
 // ---------------------------------------------------------------------------
 
+/// `n0n3` — passthrough / no effect. No parameters; carries one vec4 of
+/// padding so it shares the common 16-byte uniform shape (the shader ignores
+/// it). This is the startup default, so the canvas shows the raw image.
+#[repr(C)]
+#[derive(Copy, Clone, Default, Pod, Zeroable)]
+pub struct NoneUniforms {
+    pub _pad: [f32; 4],
+}
+
 /// `chrmabrr8` — chromatic aberration. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
@@ -434,6 +443,7 @@ impl CanvasDrag for WarpUniforms {
 /// selection. `label` is the styled UI id; `subtitle` is the plain name.
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
 pub enum EffectKind {
+    None,
     Chromatic,
     ChannelShift,
     Invert,
@@ -452,8 +462,9 @@ pub enum EffectKind {
 
 impl EffectKind {
     /// Effects grouped by category, for the picker list. Each entry is a group
-    /// heading and the kinds under it, in display order. Flattening this in
-    /// order yields the same sequence as [`ALL`](EffectKind::ALL).
+    /// heading and the kinds under it, in display order. [`None`](EffectKind::None)
+    /// is not listed here — the picker draws it as a standalone "no effect" row
+    /// above the groups — so this is [`ALL`](EffectKind::ALL) minus `None`.
     pub const CATEGORIES: &'static [(&'static str, &'static [EffectKind])] = &[
         (
             "channel & split",
@@ -483,8 +494,10 @@ impl EffectKind {
         ),
     ];
 
-    /// All effects, in dropdown order.
-    pub const ALL: [EffectKind; 14] = [
+    /// All effects, in dropdown order. `None` (passthrough) leads — it is the
+    /// startup default and the "no effect" choice.
+    pub const ALL: [EffectKind; 15] = [
+        EffectKind::None,
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
         EffectKind::Invert,
@@ -504,6 +517,7 @@ impl EffectKind {
     /// Styled id shown in the UI.
     pub fn label(self) -> &'static str {
         match self {
+            EffectKind::None => "n0n3",
             EffectKind::Chromatic => "chrmabrr8",
             EffectKind::ChannelShift => "chnl$hft",
             EffectKind::Invert => "1nvrt",
@@ -524,6 +538,7 @@ impl EffectKind {
     /// Plain-language name shown as a subtitle.
     pub fn subtitle(self) -> &'static str {
         match self {
+            EffectKind::None => "no effect",
             EffectKind::Chromatic => "chromatic aberration",
             EffectKind::ChannelShift => "channel shift",
             EffectKind::Invert => "invert",
@@ -544,6 +559,7 @@ impl EffectKind {
     /// WGSL source for this effect's shader (compiled into one pipeline each).
     pub fn shader_source(self) -> &'static str {
         match self {
+            EffectKind::None => include_str!("../shaders/identity.wgsl"),
             EffectKind::Chromatic => include_str!("../shaders/chromatic.wgsl"),
             EffectKind::ChannelShift => include_str!("../shaders/chnlshft.wgsl"),
             EffectKind::Invert => include_str!("../shaders/invert.wgsl"),
@@ -564,6 +580,7 @@ impl EffectKind {
     /// A fresh effect of this kind with default parameters.
     pub fn default_effect(self) -> Effect {
         match self {
+            EffectKind::None => Effect::None(Default::default()),
             EffectKind::Chromatic => Effect::Chromatic(Default::default()),
             EffectKind::ChannelShift => Effect::ChannelShift(Default::default()),
             EffectKind::Invert => Effect::Invert(Default::default()),
@@ -586,6 +603,7 @@ impl EffectKind {
 /// the paint callback by value each frame, like the old single-effect path.
 #[derive(Copy, Clone)]
 pub enum Effect {
+    None(NoneUniforms),
     Chromatic(ChromaticUniforms),
     ChannelShift(ChannelShiftUniforms),
     Invert(InvertUniforms),
@@ -604,7 +622,8 @@ pub enum Effect {
 
 impl Default for Effect {
     fn default() -> Self {
-        Effect::Chromatic(Default::default())
+        // Startup: no effect — show the raw image until the user picks one.
+        Effect::None(Default::default())
     }
 }
 
@@ -612,6 +631,7 @@ impl Effect {
     /// Tag for the active variant.
     pub fn kind(&self) -> EffectKind {
         match self {
+            Effect::None(_) => EffectKind::None,
             Effect::Chromatic(_) => EffectKind::Chromatic,
             Effect::ChannelShift(_) => EffectKind::ChannelShift,
             Effect::Invert(_) => EffectKind::Invert,
@@ -633,6 +653,7 @@ impl Effect {
     /// Borrows `self`, so no allocation.
     pub fn uniform_bytes(&self) -> &[u8] {
         match self {
+            Effect::None(u) => bytemuck::bytes_of(u),
             Effect::Chromatic(u) => bytemuck::bytes_of(u),
             Effect::ChannelShift(u) => bytemuck::bytes_of(u),
             Effect::Invert(u) => bytemuck::bytes_of(u),
@@ -657,6 +678,8 @@ impl Effect {
     /// can exceed the normal slider range.
     pub fn scaled(self, m: f32) -> Effect {
         match self {
+            // No parameters to scale.
+            Effect::None(u) => Effect::None(u),
             Effect::Chromatic(mut u) => {
                 u.offset[0] *= m;
                 u.offset[1] *= m;
@@ -738,6 +761,8 @@ impl Effect {
         use std::f32::consts::PI;
         let r = CHROMATIC_OFFSET_RANGE;
         match self {
+            // Nothing to randomize.
+            Effect::None(_) => {}
             Effect::Chromatic(u) => {
                 u.offset[0] = rng.range(-r, r);
                 u.offset[1] = rng.range(-r, r);
@@ -823,6 +848,9 @@ impl Effect {
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let r = CHROMATIC_OFFSET_RANGE;
         match self {
+            Effect::None(_) => {
+                ui.label("No effect — pick one above.");
+            }
             Effect::Chromatic(u) => {
                 ui.add(egui::Slider::new(&mut u.offset[0], -r..=r).text("X offset"));
                 ui.add(egui::Slider::new(&mut u.offset[1], -r..=r).text("Y offset"));

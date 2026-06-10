@@ -187,6 +187,15 @@ impl Pixrupt {
         // below the active kind's plain name.
         ui.label("Effect");
         let active = self.effect.kind();
+        // "No effect" leads, above the category groups — the startup state and
+        // the way back to a clean image.
+        if ui
+            .selectable_label(active == EffectKind::None, EffectKind::None.label())
+            .clicked()
+            && active != EffectKind::None
+        {
+            self.effect = EffectKind::None.default_effect();
+        }
         for (group, kinds) in EffectKind::CATEGORIES {
             ui.add_space(2.0);
             // Highlighted (strong, accented) group heading.
@@ -434,8 +443,8 @@ mod tests {
     #[test]
     fn picker_selects_pixelate() {
         let mut h = harness();
-        // Startup default is chromatic, not pixelate.
-        assert!(matches!(h.state().effect, Effect::Chromatic(_)));
+        // Startup default is no effect, not pixelate.
+        assert!(matches!(h.state().effect, Effect::None(_)));
         h.get_by_label("pxl8").click();
         h.run();
         match h.state().effect {
@@ -443,6 +452,18 @@ mod tests {
             Effect::Pixelate(u) => assert_eq!(u.cells, 64.0),
             ref other => panic!("expected pixelate, got {:?}", other.kind().label()),
         }
+    }
+
+    /// Clicking the standalone "no effect" row returns to the passthrough
+    /// state from any active effect.
+    #[test]
+    fn picker_selects_none() {
+        let mut h = harness();
+        h.state_mut().effect = EffectKind::Chromatic.default_effect();
+        h.run();
+        h.get_by_label("n0n3").click();
+        h.run();
+        assert!(matches!(h.state().effect, Effect::None(_)));
     }
 
     /// The r3$3t button restores the active effect's defaults — the

@@ -6,6 +6,14 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-10 — no effect by default (n0n3 passthrough) (branch `feat/effects-none`)
+
+Startup should show the raw image, no effect. Add a passthrough `n0n3` effect as the new `Effect::default()`; picker gets a standalone "no effect" row above the category groups (the way back to a clean image).
+
+- [ ] [`shaders/identity.wgsl`](shaders/identity.wgsl) — new passthrough shader: sample the image unchanged (binding 0 declared for layout parity, unused).
+- [ ] [`src/effects.rs`](src/effects.rs) — new `NoneUniforms` (16B pad); `EffectKind::None` leads `ALL` (→15) but is excluded from `CATEGORIES`; arms for label `n0n3`/subtitle/shader_source/default_effect/kind/uniform_bytes/scaled (no-op)/randomize (no-op)/ui (hint label); `Effect::default()` → `None`.
+- [ ] [`src/main.rs`](src/main.rs) — `controls_ui` draws a `n0n3` selectable above the groups; new test `picker_selects_none`; `picker_selects_pixelate` precondition updated (startup is now None).
+
 ## 2026-06-10 — egui_kittest headless UI tests (branch `test/ui-kittest-pxl8`)
 
 Wire up egui_kittest to drive the control panel headless (no window/compositor, no input-injection tool). Extracted the side panel into `Pixrupt::controls_ui` so it runs in a kittest `Harness`. Two interaction tests cover the dropdown→effect and r3$3t→reset wiring that the manual GUI check couldn't reach.
