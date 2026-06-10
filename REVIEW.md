@@ -6,6 +6,14 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-10 — egui_kittest headless UI tests (branch `test/ui-kittest-pxl8`)
+
+Wire up egui_kittest to drive the control panel headless (no window/compositor, no input-injection tool). Extracted the side panel into `Pixrupt::controls_ui` so it runs in a kittest `Harness`. Two interaction tests cover the dropdown→effect and r3$3t→reset wiring that the manual GUI check couldn't reach.
+
+- [ ] [`Cargo.toml`](Cargo.toml) — add `[dev-dependencies] egui_kittest = "0.31"`; add `accesskit` to eframe features (egui_kittest enables egui/accesskit; without it, feature unification breaks egui-winit's `PlatformOutput` destructure — E0027).
+- [ ] [`Cargo.lock`](Cargo.lock) — egui_kittest + transitive dev-deps locked.
+- [ ] [`src/main.rs`](src/main.rs) — extract side-panel body into `controls_ui(&mut self, &mut egui::Ui)` (called from `update`); add `#[cfg(test)]` headless `Pixrupt` constructor + two kittest tests: `picker_selects_pixelate` (click `pxl8` → kind Pixelate, cells 64) and `reset_restores_pixelate_defaults` (click `r3$3t` → cells back to 64).
+
 ## 2026-06-10 — fix pixelate shader uniform padding (branch `fix/shaders-pixelate-pad`)
 
 unsafe-checker audit: `pixelate.wgsl`'s `_pad: vec3<f32>` forces 16-byte alignment (pad at offset 16, struct 32B), diverging from the Rust `PixelateUniforms { cells, _pad: [f32;3] }` (pad at 4, 16B). Harmless today (pad unread, `cells` at offset 0) but breaks the exact-layout rule. Switch to three scalar pads (invert.wgsl convention) → byte-identical, 16B.
