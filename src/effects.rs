@@ -343,6 +343,27 @@ impl Default for PixelateUniforms {
     }
 }
 
+/// `palm0$` — palette quantize / mosaic. 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct PaletteUniforms {
+    /// Grid resolution: number of mosaic cells across the image.
+    pub cells: f32,
+    /// Quantization steps per color channel (2 = 1-bit-ish, higher = subtler).
+    pub levels: f32,
+    pub _pad: [f32; 2],
+}
+
+impl Default for PaletteUniforms {
+    fn default() -> Self {
+        Self {
+            cells: 64.0,
+            levels: 6.0,
+            _pad: [0.0; 2],
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Effect dispatch.
 // ---------------------------------------------------------------------------
@@ -363,6 +384,7 @@ pub enum EffectKind {
     Wave,
     BlockDisplace,
     Pixelate,
+    Palette,
 }
 
 impl EffectKind {
@@ -391,12 +413,13 @@ impl EffectKind {
                 EffectKind::Wave,
                 EffectKind::BlockDisplace,
                 EffectKind::Pixelate,
+                EffectKind::Palette,
             ],
         ),
     ];
 
     /// All effects, in dropdown order.
-    pub const ALL: [EffectKind; 11] = [
+    pub const ALL: [EffectKind; 12] = [
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
         EffectKind::Invert,
@@ -408,6 +431,7 @@ impl EffectKind {
         EffectKind::Wave,
         EffectKind::BlockDisplace,
         EffectKind::Pixelate,
+        EffectKind::Palette,
     ];
 
     /// Styled id shown in the UI.
@@ -424,6 +448,7 @@ impl EffectKind {
             EffectKind::Wave => "w4v3",
             EffectKind::BlockDisplace => "blkdsp",
             EffectKind::Pixelate => "pxl8",
+            EffectKind::Palette => "palm0$",
         }
     }
 
@@ -441,6 +466,7 @@ impl EffectKind {
             EffectKind::Wave => "wave distortion",
             EffectKind::BlockDisplace => "block displace",
             EffectKind::Pixelate => "pixelate",
+            EffectKind::Palette => "palette quantize",
         }
     }
 
@@ -458,6 +484,7 @@ impl EffectKind {
             EffectKind::Wave => include_str!("../shaders/wave.wgsl"),
             EffectKind::BlockDisplace => include_str!("../shaders/block.wgsl"),
             EffectKind::Pixelate => include_str!("../shaders/pixelate.wgsl"),
+            EffectKind::Palette => include_str!("../shaders/palette.wgsl"),
         }
     }
 
@@ -475,6 +502,7 @@ impl EffectKind {
             EffectKind::Wave => Effect::Wave(Default::default()),
             EffectKind::BlockDisplace => Effect::BlockDisplace(Default::default()),
             EffectKind::Pixelate => Effect::Pixelate(Default::default()),
+            EffectKind::Palette => Effect::Palette(Default::default()),
         }
     }
 }
@@ -494,6 +522,7 @@ pub enum Effect {
     Wave(WaveUniforms),
     BlockDisplace(BlockDisplaceUniforms),
     Pixelate(PixelateUniforms),
+    Palette(PaletteUniforms),
 }
 
 impl Default for Effect {
@@ -517,6 +546,7 @@ impl Effect {
             Effect::Wave(_) => EffectKind::Wave,
             Effect::BlockDisplace(_) => EffectKind::BlockDisplace,
             Effect::Pixelate(_) => EffectKind::Pixelate,
+            Effect::Palette(_) => EffectKind::Palette,
         }
     }
 
@@ -535,6 +565,7 @@ impl Effect {
             Effect::Wave(u) => bytemuck::bytes_of(u),
             Effect::BlockDisplace(u) => bytemuck::bytes_of(u),
             Effect::Pixelate(u) => bytemuck::bytes_of(u),
+            Effect::Palette(u) => bytemuck::bytes_of(u),
         }
     }
 
@@ -601,6 +632,11 @@ impl Effect {
                 u.cells *= m;
                 Effect::Pixelate(u)
             }
+            Effect::Palette(mut u) => {
+                // Scale the mosaic resolution; leave `levels` (a count) intact.
+                u.cells *= m;
+                Effect::Palette(u)
+            }
         }
     }
 
@@ -647,6 +683,10 @@ impl Effect {
                 u.seed = rng.range(0.0, 100.0);
             }
             Effect::Pixelate(u) => u.cells = rng.range(4.0, 512.0),
+            Effect::Palette(u) => {
+                u.cells = rng.range(1.0, 256.0);
+                u.levels = rng.range(2.0, 32.0);
+            }
         }
     }
 
@@ -740,6 +780,10 @@ impl Effect {
             }
             Effect::Pixelate(u) => {
                 ui.add(egui::Slider::new(&mut u.cells, 4.0..=512.0).text("Cells"));
+            }
+            Effect::Palette(u) => {
+                ui.add(egui::Slider::new(&mut u.cells, 1.0..=256.0).text("Cells"));
+                ui.add(egui::Slider::new(&mut u.levels, 2.0..=32.0).text("Levels"));
             }
         }
     }

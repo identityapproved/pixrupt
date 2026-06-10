@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-10 — palm0$ palette quantize effect (branch `feat/effects-palette`)
+
+v0.3 distortion: palette quantize / mosaic. Pixelate to an n-cell grid, then posterize each channel to `levels` steps. Two sliders (Cells, Levels); not draggable. (Grain pre-pass from ROADMAP deferred.)
+
+- [ ] [`shaders/palette.wgsl`](shaders/palette.wgsl) — new shader: cell-centre pixelate, then `round(rgb*(l-1))/(l-1)` per-channel quantize; alpha preserved.
+- [ ] [`src/effects.rs`](src/effects.rs) — new `PaletteUniforms { cells, levels, _pad[2] }` (default 64/6); `EffectKind::Palette` wired through CATEGORIES (distortion), ALL (→12), label `palm0$`, subtitle, shader_source, default_effect, kind, uniform_bytes, scaled (`cells *= m`, levels left), randomize (cells 1..256, levels 2..32), ui (Cells, Levels).
+
 ## 2026-06-10 — pxl8 pixelate effect (branch `feat/effects-pixelate`)
 
 v0.3 distortion: pixelate. Quantize UV to an n-cell grid, sample each cell centre. One "Cells" slider; not draggable.
