@@ -6,6 +6,12 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-10 — restyle Reset button label (branch `fix/ui-reset-label`)
+
+Match the glitch-id aesthetic (cf. "rndm"): rename the Reset button label to `r3$3t`. Label only; behaviour unchanged.
+
+- [ ] [`src/main.rs`](src/main.rs) — button text `"Reset"` → `"r3$3t"`.
+
 ## 2026-06-10 — status docs: v0.2 + v0.3 shipped (main)
 
 Mark v0.2 (effect abstraction) and v0.3 (distortion family) complete now that all six distortion effects are merged. Governance docs, edited on `main`.

@@ -319,7 +319,7 @@ impl eframe::App for Pixrupt {
                 );
                 ui.horizontal(|ui| {
                     // Restore this effect's defaults.
-                    if ui.button("Reset").clicked() {
+                    if ui.button("r3$3t").clicked() {
                         self.effect.reset();
                     }
                     // Randomize all of this effect's values (same as clicking
