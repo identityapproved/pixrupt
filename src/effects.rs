@@ -395,6 +395,36 @@ impl CanvasDrag for MirrorUniforms {
     }
 }
 
+/// `w4rp` — radial warp around a point. 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct WarpUniforms {
+    /// Warp centre in UV space.
+    pub center: [f32; 2],
+    /// Falloff radius in UV space.
+    pub radius: f32,
+    /// Signed pull: `>0` pinches toward the centre, `<0` pushes outward.
+    pub strength: f32,
+}
+
+impl Default for WarpUniforms {
+    fn default() -> Self {
+        Self {
+            center: [0.5, 0.5],
+            radius: 0.3,
+            strength: 0.5,
+        }
+    }
+}
+
+impl CanvasDrag for WarpUniforms {
+    /// Dragging moves the warp centre, clamped to the image.
+    fn drag(&mut self, du: f32, dv: f32) {
+        self.center[0] = (self.center[0] + du).clamp(0.0, 1.0);
+        self.center[1] = (self.center[1] + dv).clamp(0.0, 1.0);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Effect dispatch.
 // ---------------------------------------------------------------------------
@@ -417,6 +447,7 @@ pub enum EffectKind {
     Pixelate,
     Palette,
     Mirror,
+    Warp,
 }
 
 impl EffectKind {
@@ -447,12 +478,13 @@ impl EffectKind {
                 EffectKind::Pixelate,
                 EffectKind::Palette,
                 EffectKind::Mirror,
+                EffectKind::Warp,
             ],
         ),
     ];
 
     /// All effects, in dropdown order.
-    pub const ALL: [EffectKind; 13] = [
+    pub const ALL: [EffectKind; 14] = [
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
         EffectKind::Invert,
@@ -466,6 +498,7 @@ impl EffectKind {
         EffectKind::Pixelate,
         EffectKind::Palette,
         EffectKind::Mirror,
+        EffectKind::Warp,
     ];
 
     /// Styled id shown in the UI.
@@ -484,6 +517,7 @@ impl EffectKind {
             EffectKind::Pixelate => "pxl8",
             EffectKind::Palette => "palm0$",
             EffectKind::Mirror => "mrr",
+            EffectKind::Warp => "w4rp",
         }
     }
 
@@ -503,6 +537,7 @@ impl EffectKind {
             EffectKind::Pixelate => "pixelate",
             EffectKind::Palette => "palette quantize",
             EffectKind::Mirror => "mirror",
+            EffectKind::Warp => "warp",
         }
     }
 
@@ -522,6 +557,7 @@ impl EffectKind {
             EffectKind::Pixelate => include_str!("../shaders/pixelate.wgsl"),
             EffectKind::Palette => include_str!("../shaders/palette.wgsl"),
             EffectKind::Mirror => include_str!("../shaders/mirror.wgsl"),
+            EffectKind::Warp => include_str!("../shaders/warp.wgsl"),
         }
     }
 
@@ -541,6 +577,7 @@ impl EffectKind {
             EffectKind::Pixelate => Effect::Pixelate(Default::default()),
             EffectKind::Palette => Effect::Palette(Default::default()),
             EffectKind::Mirror => Effect::Mirror(Default::default()),
+            EffectKind::Warp => Effect::Warp(Default::default()),
         }
     }
 }
@@ -562,6 +599,7 @@ pub enum Effect {
     Pixelate(PixelateUniforms),
     Palette(PaletteUniforms),
     Mirror(MirrorUniforms),
+    Warp(WarpUniforms),
 }
 
 impl Default for Effect {
@@ -587,6 +625,7 @@ impl Effect {
             Effect::Pixelate(_) => EffectKind::Pixelate,
             Effect::Palette(_) => EffectKind::Palette,
             Effect::Mirror(_) => EffectKind::Mirror,
+            Effect::Warp(_) => EffectKind::Warp,
         }
     }
 
@@ -607,6 +646,7 @@ impl Effect {
             Effect::Pixelate(u) => bytemuck::bytes_of(u),
             Effect::Palette(u) => bytemuck::bytes_of(u),
             Effect::Mirror(u) => bytemuck::bytes_of(u),
+            Effect::Warp(u) => bytemuck::bytes_of(u),
         }
     }
 
@@ -681,6 +721,12 @@ impl Effect {
             // Mirror has no magnitude to scale: `position` is a location and
             // `axis` a flag, so the multiplier is a no-op.
             Effect::Mirror(u) => Effect::Mirror(u),
+            Effect::Warp(mut u) => {
+                // Scale the warp magnitude; leave the centre (a location) put.
+                u.radius *= m;
+                u.strength *= m;
+                Effect::Warp(u)
+            }
         }
     }
 
@@ -735,6 +781,12 @@ impl Effect {
                 u.position = rng.range(0.0, 1.0);
                 u.axis = rng.flag();
             }
+            Effect::Warp(u) => {
+                u.center[0] = rng.range(0.0, 1.0);
+                u.center[1] = rng.range(0.0, 1.0);
+                u.radius = rng.range(0.05, 1.0);
+                u.strength = rng.range(-1.0, 1.0);
+            }
         }
     }
 
@@ -750,6 +802,7 @@ impl Effect {
             Effect::Chromatic(u) => u.drag(du, dv),
             Effect::ChannelShift(u) => u.drag(du, dv),
             Effect::Mirror(u) => u.drag(du, dv),
+            Effect::Warp(u) => u.drag(du, dv),
             _ => {}
         }
     }
@@ -759,7 +812,10 @@ impl Effect {
     pub fn draggable(&self) -> bool {
         matches!(
             self,
-            Effect::Chromatic(_) | Effect::ChannelShift(_) | Effect::Mirror(_)
+            Effect::Chromatic(_)
+                | Effect::ChannelShift(_)
+                | Effect::Mirror(_)
+                | Effect::Warp(_)
         )
     }
 
@@ -846,6 +902,12 @@ impl Effect {
                 });
                 u.axis = if horizontal { 1.0 } else { 0.0 };
                 ui.add(egui::Slider::new(&mut u.position, 0.0..=1.0).text("Position"));
+            }
+            Effect::Warp(u) => {
+                ui.add(egui::Slider::new(&mut u.center[0], 0.0..=1.0).text("Center X"));
+                ui.add(egui::Slider::new(&mut u.center[1], 0.0..=1.0).text("Center Y"));
+                ui.add(egui::Slider::new(&mut u.radius, 0.0..=1.0).text("Radius"));
+                ui.add(egui::Slider::new(&mut u.strength, -1.0..=1.0).text("Strength"));
             }
         }
     }

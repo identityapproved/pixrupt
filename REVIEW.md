@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-10 — w4rp warp effect (branch `feat/effects-warp`)
+
+v0.3 distortion: radial warp. Pinch (strength>0) or punch (strength<0) the image around a centre point with linear falloff to `radius`. Drag-interactive (moves the centre); randomizable. Completes the v0.3 distortion family.
+
+- [ ] [`shaders/warp.wgsl`](shaders/warp.wgsl) — new shader: `fall = max(0, 1 - r/radius)`, `uv = center + d*(1 - strength*fall)`, sample.
+- [ ] [`src/effects.rs`](src/effects.rs) — new `WarpUniforms { center[2], radius, strength }` (default centre 0.5/0.5, r 0.3, s 0.5) + `CanvasDrag` (moves centre, clamped); `EffectKind::Warp` wired through CATEGORIES (distortion), ALL (→14), label `w4rp`, subtitle, shader_source, default_effect, kind, uniform_bytes, scaled (radius/strength *= m, centre left), randomize, ui (Center X/Y, Radius, Strength); added to `drag` dispatch and `draggable()`.
+
 ## 2026-06-10 — mrr mirror/reflect effect (branch `feat/effects-mirror`)
 
 v0.3 distortion: mirror/reflect. Fold one side of the image across a line onto the other; line orientation (vertical/horizontal) + position. Drag-interactive (slides the line); randomizable.
