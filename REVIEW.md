@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-10 — status docs: v0.2 + v0.3 shipped (main)
+
+Mark v0.2 (effect abstraction) and v0.3 (distortion family) complete now that all six distortion effects are merged. Governance docs, edited on `main`.
+
+- [ ] [`CLAUDE.md`](CLAUDE.md) — Status section: v0.2/v0.3 marked complete, full 14-effect list, Next → v0.4 keystone.
+- [ ] [`ROADMAP.md`](ROADMAP.md) — v0.2 + v0.3 headings tagged **SHIPPED**; "current state" closing line updated to point at v0.4.
+
 ## 2026-06-10 — w4rp warp effect (branch `feat/effects-warp`)
 
 v0.3 distortion: radial warp. Pinch (strength>0) or punch (strength<0) the image around a centre point with linear falloff to `radius`. Drag-interactive (moves the centre); randomizable. Completes the v0.3 distortion family.

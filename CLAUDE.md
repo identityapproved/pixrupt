@@ -23,11 +23,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The v0.1 milestone (`PLAN.md`'s 7-step order) is **complete**: load image → wgpu canvas → chromatic-aberration WGSL effect → live egui sliders → export. Extras shipped on top: drag-to-manipulate (`effects::CanvasDrag`), cyclic-edge toggle, and multi-format export (PNG/JPEG/BMP/GIF) at native resolution.
 
-v0.2 (effect abstraction + channel/color effects) is **in progress**: the single-effect path is now a dispatch enum (`effects::Effect` / `EffectKind`), one WGSL file + uniform struct per effect, one pipeline per kind, an effect-selection dropdown. Effects: `chrmabrr8` (chromatic), `chnl$hft` (channel shift), `1nvrt`, `d3z2luma` (grayscale), `h3u$hft` (hue rotate), `s4tr8` (saturation), `br1ghtns`, `cntrst`. The UI shows the styled id; source enum stays ascii.
+v0.2 (effect abstraction + channel/color effects) is **complete**: the single-effect path is now a dispatch enum (`effects::Effect` / `EffectKind`), one WGSL file + uniform struct per effect, one pipeline per kind, an effect-selection dropdown grouped by category. The UI shows the styled id; source enum stays ascii.
+
+v0.3 (distortion & displacement) is **complete**: `w4v3` (wave), `blkdsp` (block displace), `pxl8` (pixelate), `palm0$` (palette quantize), `mrr` (mirror), `w4rp` (warp). `mrr`/`w4rp` are drag-interactive via `effects::CanvasDrag`.
+
+Effects shipped so far (14): channel/split `chrmabrr8` (chromatic), `chnl$hft` (channel shift); color/tone `1nvrt`, `d3z2luma` (grayscale), `h3u$hft` (hue rotate), `s4tr8` (saturation), `br1ghtns`, `cntrst`; distortion `w4v3`, `blkdsp`, `pxl8`, `palm0$`, `mrr`, `w4rp`.
 
 The post-milestone phased plan (v0.2 → v1.0 and beyond) lives in [`ROADMAP.md`](ROADMAP.md). `PLAN.md` remains the detailed spec for the v0.1 milestone.
 
-**Next:** finish v0.2, then v0.3 — distortion & displacement (see `ROADMAP.md`).
+**Next:** v0.4 — effect-chain pipeline + undo/redo (the keystone; see `ROADMAP.md`).
 
 Dev-machine note: the build laptop (Bay Trail Atom, Void) has no usable hardware Vulkan and wgpu's GL backend is broken on its driver, so it runs on Mesa lavapipe software Vulkan (`mesa-vulkan-lavapipe`). See project memory `gpu-backend-bay-trail`.
 

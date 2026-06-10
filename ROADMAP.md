@@ -45,11 +45,13 @@ The v0.1 milestone plus several extras are already shipped:
   (in-app save dialog).
 
 So the I/O and direct-manipulation groundwork the roadmap below assumes is
-largely in place; the next focus is the effect abstraction and more effects.
+largely in place. The effect abstraction (v0.2) and the distortion family
+(v0.3) have since shipped — 14 effects total; the next focus is the v0.4
+effect-chain pipeline + undo/redo keystone.
 
 ---
 
-## v0.2 — Effect abstraction + channel/color basics
+## v0.2 — Effect abstraction + channel/color basics — **SHIPPED**
 
 **Goal:** turn the hard-coded single-effect path into a reusable pattern and add
 the first cluster of cheap shader effects.
@@ -70,7 +72,7 @@ the first cluster of cheap shader effects.
     - **`br1ghtns`** (Brightness) — additive/multiplicative luma.
     - **`cntrst`** (Contrast) — expand/compress around mid-gray.
 
-## v0.3 — Distortion & displacement
+## v0.3 — Distortion & displacement — **SHIPPED**
 
 **Goal:** the shader-based distortion family.
 
