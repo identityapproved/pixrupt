@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-10 — pxl8 pixelate effect (branch `feat/effects-pixelate`)
+
+v0.3 distortion: pixelate. Quantize UV to an n-cell grid, sample each cell centre. One "Cells" slider; not draggable.
+
+- [ ] [`shaders/pixelate.wgsl`](shaders/pixelate.wgsl) — new shader: `uv = (floor(uv*n)+0.5)/n` then sample (cell-centre to avoid half-cell bias).
+- [ ] [`src/effects.rs`](src/effects.rs) — new `PixelateUniforms { cells, _pad[3] }` (default 64); `EffectKind::Pixelate` wired through CATEGORIES (distortion), ALL (→11), label `pxl8`, subtitle, shader_source, default_effect, kind, uniform_bytes, scaled (`cells *= m`), randomize (`4..512`), ui (Cells 4..=512).
+
 ## 2026-06-10 — README GitHub mirror note (branch `docs/meta-readme-github-mirror`)
 
 Note that Codeberg is canonical and the GitHub repo is a read-only backup mirror (added after migrating the repo from SHA-256 to SHA-1 so GitHub could host it).
