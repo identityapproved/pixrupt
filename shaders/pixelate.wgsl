@@ -6,7 +6,12 @@
 
 struct Uniforms {
     cells: f32,
-    _pad: vec3<f32>,
+    // Three scalar pads (not a vec3, which would force 16-byte alignment and
+    // push these to offset 16) so the block stays byte-identical to the Rust
+    // `PixelateUniforms { cells, _pad: [f32; 3] }`.
+    _p0: f32,
+    _p1: f32,
+    _p2: f32,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;

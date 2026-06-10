@@ -6,6 +6,12 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-10 — fix pixelate shader uniform padding (branch `fix/shaders-pixelate-pad`)
+
+unsafe-checker audit: `pixelate.wgsl`'s `_pad: vec3<f32>` forces 16-byte alignment (pad at offset 16, struct 32B), diverging from the Rust `PixelateUniforms { cells, _pad: [f32;3] }` (pad at 4, 16B). Harmless today (pad unread, `cells` at offset 0) but breaks the exact-layout rule. Switch to three scalar pads (invert.wgsl convention) → byte-identical, 16B.
+
+- [ ] [`shaders/pixelate.wgsl`](shaders/pixelate.wgsl) — `_pad: vec3<f32>` → `_p0/_p1/_p2: f32` so the WGSL block matches the Rust struct byte-for-byte.
+
 ## 2026-06-10 — restyle Reset button label (branch `fix/ui-reset-label`)
 
 Match the glitch-id aesthetic (cf. "rndm"): rename the Reset button label to `r3$3t`. Label only; behaviour unchanged.
