@@ -156,6 +156,86 @@ impl Pixrupt {
         }
     }
 
+    /// Draw the left control panel: load/save, the effect picker, the active
+    /// effect's parameter sliders, the global multiplier, and reset/randomize.
+    /// Split out of `update` so egui_kittest can exercise it without the wgpu
+    /// canvas (which needs a live render state).
+    fn controls_ui(&mut self, ui: &mut egui::Ui) {
+        ui.heading("pixrupt");
+        ui.separator();
+        // Open the in-app browsers (drawn later, after panels).
+        ui.horizontal(|ui| {
+            if ui.button("Load image…").clicked() {
+                self.picker.open();
+            }
+            if ui.button("Save image…").clicked() {
+                // Default name: pixrupt_<UTC timestamp>.<source ext>,
+                // preserving the loaded image's extension/format.
+                let name = format!("pixrupt_{}.{}", timestamp(), self.source_ext);
+                self.save_dialog
+                    .open(name, self.source_ext.clone(), self.source_dir.clone());
+            }
+        });
+        // Surface the last load/save failure, if any.
+        if let Some(err) = &self.error {
+            ui.colored_label(egui::Color32::RED, err);
+        }
+        ui.separator();
+        // Effect picker. Click a row to switch effects; selecting a different
+        // kind swaps in that effect's defaults. Rows are grouped under
+        // highlighted category headings; each row shows the styled id, the line
+        // below the active kind's plain name.
+        ui.label("Effect");
+        let active = self.effect.kind();
+        for (group, kinds) in EffectKind::CATEGORIES {
+            ui.add_space(2.0);
+            // Highlighted (strong, accented) group heading.
+            ui.label(
+                egui::RichText::new(*group)
+                    .strong()
+                    .color(ui.visuals().hyperlink_color),
+            );
+            for &k in *kinds {
+                if ui.selectable_label(k == active, k.label()).clicked() && k != active {
+                    self.effect = k.default_effect();
+                }
+            }
+        }
+        ui.label(self.effect.kind().subtitle());
+        if self.effect.draggable() {
+            ui.label("Drag on the image to move it.");
+        }
+        ui.label("Click the image to randomize.");
+        ui.separator();
+        // Per-effect controls. Sliders mutate the effect in place; the new
+        // values reach the GPU through the paint callback this same frame.
+        self.effect.ui(ui);
+        ui.separator();
+        // Global value multiplier (1..100). Scales the slider-backed params on
+        // their way to the GPU (sliders keep their base values), so an effect
+        // can be pushed past its normal range. Toggles are not scaled.
+        // `SliderClamping::Always` clamps both drag and manual entry to the
+        // range, so a typed-in huge number can't blow the value up.
+        ui.add(
+            egui::Slider::new(&mut self.multiplier, 1.0..=100.0)
+                .text("Multiplier")
+                .step_by(1.0)
+                .max_decimals(0)
+                .clamping(egui::SliderClamping::Always),
+        );
+        ui.horizontal(|ui| {
+            // Restore this effect's defaults.
+            if ui.button("r3$3t").clicked() {
+                self.effect.reset();
+            }
+            // Randomize all of this effect's values (same as clicking the
+            // canvas).
+            if ui.button("rndm").clicked() {
+                self.effect.randomize(&mut self.rng);
+            }
+        });
+    }
+
     /// Render the current image+effect at the original resolution and write it
     /// to `path`. The output format is chosen from `path`'s extension (png, jpg,
     /// bmp, …); the `image` crate encodes accordingly. Errors are surfaced in
@@ -245,90 +325,12 @@ impl eframe::App for Pixrupt {
     /// because egui is immediate-mode, the panels/widgets are re-emitted each
     /// time and reflect the current `self` state.
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        // Left column: all controls.
+        // Left column: all controls. The body lives in `controls_ui` so it can
+        // be driven headless by egui_kittest (no wgpu canvas needed).
         egui::SidePanel::left("controls")
             .resizable(false)
             .default_width(220.0)
-            .show(ctx, |ui| {
-                ui.heading("pixrupt");
-                ui.separator();
-                // Open the in-app browsers (drawn later, after panels).
-                ui.horizontal(|ui| {
-                    if ui.button("Load image…").clicked() {
-                        self.picker.open();
-                    }
-                    if ui.button("Save image…").clicked() {
-                        // Default name: pixrupt_<UTC timestamp>.<source ext>,
-                        // preserving the loaded image's extension/format.
-                        let name = format!("pixrupt_{}.{}", timestamp(), self.source_ext);
-                        self.save_dialog.open(
-                            name,
-                            self.source_ext.clone(),
-                            self.source_dir.clone(),
-                        );
-                    }
-                });
-                // Surface the last load/save failure, if any.
-                if let Some(err) = &self.error {
-                    ui.colored_label(egui::Color32::RED, err);
-                }
-                ui.separator();
-                // Effect picker. Click a row to switch effects; selecting a
-                // different kind swaps in that effect's defaults. Rows are
-                // grouped under highlighted category headings; each row shows
-                // the styled id, the line below the active kind's plain name.
-                ui.label("Effect");
-                let active = self.effect.kind();
-                for (group, kinds) in EffectKind::CATEGORIES {
-                    ui.add_space(2.0);
-                    // Highlighted (strong, accented) group heading.
-                    ui.label(
-                        egui::RichText::new(*group)
-                            .strong()
-                            .color(ui.visuals().hyperlink_color),
-                    );
-                    for &k in *kinds {
-                        if ui.selectable_label(k == active, k.label()).clicked() && k != active {
-                            self.effect = k.default_effect();
-                        }
-                    }
-                }
-                ui.label(self.effect.kind().subtitle());
-                if self.effect.draggable() {
-                    ui.label("Drag on the image to move it.");
-                }
-                ui.label("Click the image to randomize.");
-                ui.separator();
-                // Per-effect controls. Sliders mutate the effect in place; the
-                // new values reach the GPU through the paint callback this same
-                // frame.
-                self.effect.ui(ui);
-                ui.separator();
-                // Global value multiplier (1..100). Scales the slider-backed
-                // params on their way to the GPU (sliders keep their base
-                // values), so an effect can be pushed past its normal range.
-                // Toggles are not scaled. `SliderClamping::Always` clamps both
-                // drag and manual entry to the range, so a typed-in huge number
-                // can't blow the value up.
-                ui.add(
-                    egui::Slider::new(&mut self.multiplier, 1.0..=100.0)
-                        .text("Multiplier")
-                        .step_by(1.0)
-                        .max_decimals(0)
-                        .clamping(egui::SliderClamping::Always),
-                );
-                ui.horizontal(|ui| {
-                    // Restore this effect's defaults.
-                    if ui.button("r3$3t").clicked() {
-                        self.effect.reset();
-                    }
-                    // Randomize all of this effect's values (same as clicking
-                    // the canvas).
-                    if ui.button("rndm").clicked() {
-                        self.effect.randomize(&mut self.rng);
-                    }
-                });
-            });
+            .show(ctx, |ui| self.controls_ui(ui));
 
         // Center: the GPU-rendered preview canvas.
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -395,6 +397,67 @@ impl eframe::App for Pixrupt {
         }
         if let Some(path) = self.save_dialog.show(ctx) {
             self.save_image(path, frame);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_kittest::kittest::Queryable;
+    use egui_kittest::Harness;
+
+    /// Build the app's CPU state without any GPU resources (those live in
+    /// egui's callback type-map, not in `Pixrupt`), so `controls_ui` can be
+    /// driven headless by egui_kittest.
+    fn headless() -> Pixrupt {
+        Pixrupt {
+            effect: Effect::default(),
+            multiplier: 1.0,
+            rng: Rng::new(1),
+            image_size: [512, 512],
+            pending_upload: None,
+            error: None,
+            source_ext: "png".to_string(),
+            source_dir: None,
+            picker: FilePicker::new(),
+            save_dialog: SaveDialog::new(),
+        }
+    }
+
+    fn harness() -> Harness<'static, Pixrupt> {
+        Harness::new_ui_state(|ui, app: &mut Pixrupt| app.controls_ui(ui), headless())
+    }
+
+    /// Clicking a picker row switches the active effect and installs that
+    /// kind's defaults — the dropdown→effect wiring in `controls_ui`.
+    #[test]
+    fn picker_selects_pixelate() {
+        let mut h = harness();
+        // Startup default is chromatic, not pixelate.
+        assert!(matches!(h.state().effect, Effect::Chromatic(_)));
+        h.get_by_label("pxl8").click();
+        h.run();
+        match h.state().effect {
+            // Selecting the kind installs its defaults (cells == 64).
+            Effect::Pixelate(u) => assert_eq!(u.cells, 64.0),
+            ref other => panic!("expected pixelate, got {:?}", other.kind().label()),
+        }
+    }
+
+    /// The r3$3t button restores the active effect's defaults — the
+    /// button→`Effect::reset` wiring.
+    #[test]
+    fn reset_restores_pixelate_defaults() {
+        let mut h = harness();
+        h.state_mut().effect =
+            Effect::Pixelate(effects::PixelateUniforms { cells: 7.0, _pad: [0.0; 3] });
+        h.run();
+        h.get_by_label("r3$3t").click();
+        h.run();
+        match h.state().effect {
+            Effect::Pixelate(u) => assert_eq!(u.cells, 64.0),
+            ref other => panic!("expected pixelate, got {:?}", other.kind().label()),
         }
     }
 }

@@ -8,7 +8,10 @@ repository = "https://codeberg.org/identityapproved/pixrupt"
 
 [dependencies]
 # egui / eframe / egui-wgpu / wgpu MUST be a mutually-compatible set (lockstep release).
-eframe = { version = "0.31", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
+# `accesskit`: kept on so egui-winit matches egui's accesskit-gated PlatformOutput
+# (egui_kittest enables egui/accesskit; without this, feature unification breaks
+# egui-winit's exhaustive destructure). Also gives the app a11y for free.
+eframe = { version = "0.31", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11", "accesskit"] }
 egui = "0.31"
 egui-wgpu = "0.31"
 # angle -> wgc/gles (OpenGL backend, works on Mesa/virtio where Vulkan is absent);
@@ -18,3 +21,8 @@ image = "0.25"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
 anyhow = "1"
+
+[dev-dependencies]
+# Headless egui UI testing (lockstep with egui/eframe). Drives `controls_ui`
+# widget-by-widget — clicks the effect picker, asserts state — without a window.
+egui_kittest = "0.31"
