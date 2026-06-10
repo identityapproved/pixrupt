@@ -325,6 +325,24 @@ impl Default for BlockDisplaceUniforms {
     }
 }
 
+/// `pxl8` — pixelate. 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct PixelateUniforms {
+    /// Grid resolution: number of cells across the image.
+    pub cells: f32,
+    pub _pad: [f32; 3],
+}
+
+impl Default for PixelateUniforms {
+    fn default() -> Self {
+        Self {
+            cells: 64.0,
+            _pad: [0.0; 3],
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Effect dispatch.
 // ---------------------------------------------------------------------------
@@ -344,6 +362,7 @@ pub enum EffectKind {
     Contrast,
     Wave,
     BlockDisplace,
+    Pixelate,
 }
 
 impl EffectKind {
@@ -368,12 +387,16 @@ impl EffectKind {
         ),
         (
             "distortion",
-            &[EffectKind::Wave, EffectKind::BlockDisplace],
+            &[
+                EffectKind::Wave,
+                EffectKind::BlockDisplace,
+                EffectKind::Pixelate,
+            ],
         ),
     ];
 
     /// All effects, in dropdown order.
-    pub const ALL: [EffectKind; 10] = [
+    pub const ALL: [EffectKind; 11] = [
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
         EffectKind::Invert,
@@ -384,6 +407,7 @@ impl EffectKind {
         EffectKind::Contrast,
         EffectKind::Wave,
         EffectKind::BlockDisplace,
+        EffectKind::Pixelate,
     ];
 
     /// Styled id shown in the UI.
@@ -399,6 +423,7 @@ impl EffectKind {
             EffectKind::Contrast => "cntrst",
             EffectKind::Wave => "w4v3",
             EffectKind::BlockDisplace => "blkdsp",
+            EffectKind::Pixelate => "pxl8",
         }
     }
 
@@ -415,6 +440,7 @@ impl EffectKind {
             EffectKind::Contrast => "contrast",
             EffectKind::Wave => "wave distortion",
             EffectKind::BlockDisplace => "block displace",
+            EffectKind::Pixelate => "pixelate",
         }
     }
 
@@ -431,6 +457,7 @@ impl EffectKind {
             EffectKind::Contrast => include_str!("../shaders/contrast.wgsl"),
             EffectKind::Wave => include_str!("../shaders/wave.wgsl"),
             EffectKind::BlockDisplace => include_str!("../shaders/block.wgsl"),
+            EffectKind::Pixelate => include_str!("../shaders/pixelate.wgsl"),
         }
     }
 
@@ -447,6 +474,7 @@ impl EffectKind {
             EffectKind::Contrast => Effect::Contrast(Default::default()),
             EffectKind::Wave => Effect::Wave(Default::default()),
             EffectKind::BlockDisplace => Effect::BlockDisplace(Default::default()),
+            EffectKind::Pixelate => Effect::Pixelate(Default::default()),
         }
     }
 }
@@ -465,6 +493,7 @@ pub enum Effect {
     Contrast(ContrastUniforms),
     Wave(WaveUniforms),
     BlockDisplace(BlockDisplaceUniforms),
+    Pixelate(PixelateUniforms),
 }
 
 impl Default for Effect {
@@ -487,6 +516,7 @@ impl Effect {
             Effect::Contrast(_) => EffectKind::Contrast,
             Effect::Wave(_) => EffectKind::Wave,
             Effect::BlockDisplace(_) => EffectKind::BlockDisplace,
+            Effect::Pixelate(_) => EffectKind::Pixelate,
         }
     }
 
@@ -504,6 +534,7 @@ impl Effect {
             Effect::Contrast(u) => bytemuck::bytes_of(u),
             Effect::Wave(u) => bytemuck::bytes_of(u),
             Effect::BlockDisplace(u) => bytemuck::bytes_of(u),
+            Effect::Pixelate(u) => bytemuck::bytes_of(u),
         }
     }
 
@@ -566,6 +597,10 @@ impl Effect {
                 u.seed *= m;
                 Effect::BlockDisplace(u)
             }
+            Effect::Pixelate(mut u) => {
+                u.cells *= m;
+                Effect::Pixelate(u)
+            }
         }
     }
 
@@ -611,6 +646,7 @@ impl Effect {
                 u.displacement = rng.range(0.0, 0.2);
                 u.seed = rng.range(0.0, 100.0);
             }
+            Effect::Pixelate(u) => u.cells = rng.range(4.0, 512.0),
         }
     }
 
@@ -701,6 +737,9 @@ impl Effect {
                 ui.add(egui::Slider::new(&mut u.blocks, 2.0..=128.0).text("Blocks"));
                 ui.add(egui::Slider::new(&mut u.displacement, 0.0..=0.2).text("Displacement"));
                 ui.add(egui::Slider::new(&mut u.seed, 0.0..=100.0).text("Seed"));
+            }
+            Effect::Pixelate(u) => {
+                ui.add(egui::Slider::new(&mut u.cells, 4.0..=512.0).text("Cells"));
             }
         }
     }
