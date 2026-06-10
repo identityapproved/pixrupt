@@ -852,9 +852,9 @@ impl Effect {
                 ui.label("No effect — pick one above.");
             }
             Effect::Chromatic(u) => {
-                ui.add(egui::Slider::new(&mut u.offset[0], -r..=r).text("X offset"));
-                ui.add(egui::Slider::new(&mut u.offset[1], -r..=r).text("Y offset"));
-                ui.add(egui::Slider::new(&mut u.strength, 0.0..=1.0).text("Strength"));
+                labeled_slider(ui, &mut u.offset[0], -r..=r, "X offset");
+                labeled_slider(ui, &mut u.offset[1], -r..=r, "Y offset");
+                labeled_slider(ui, &mut u.strength, 0.0..=1.0, "Strength");
                 cycle_checkbox(ui, &mut u.cycle);
             }
             Effect::ChannelShift(u) => {
@@ -868,33 +868,33 @@ impl Effect {
                 });
                 u.mode = if cmy { 1.0 } else { 0.0 };
                 let (l0, l1, l2) = if cmy { ("C", "M", "Y") } else { ("R", "G", "B") };
-                ui.add(egui::Slider::new(&mut u.r_offset[0], -r..=r).text(format!("{l0} x")));
-                ui.add(egui::Slider::new(&mut u.r_offset[1], -r..=r).text(format!("{l0} y")));
-                ui.add(egui::Slider::new(&mut u.g_offset[0], -r..=r).text(format!("{l1} x")));
-                ui.add(egui::Slider::new(&mut u.g_offset[1], -r..=r).text(format!("{l1} y")));
-                ui.add(egui::Slider::new(&mut u.b_offset[0], -r..=r).text(format!("{l2} x")));
-                ui.add(egui::Slider::new(&mut u.b_offset[1], -r..=r).text(format!("{l2} y")));
-                ui.add(egui::Slider::new(&mut u.strength, 0.0..=1.0).text("Strength"));
+                labeled_slider(ui, &mut u.r_offset[0], -r..=r, format!("{l0} x"));
+                labeled_slider(ui, &mut u.r_offset[1], -r..=r, format!("{l0} y"));
+                labeled_slider(ui, &mut u.g_offset[0], -r..=r, format!("{l1} x"));
+                labeled_slider(ui, &mut u.g_offset[1], -r..=r, format!("{l1} y"));
+                labeled_slider(ui, &mut u.b_offset[0], -r..=r, format!("{l2} x"));
+                labeled_slider(ui, &mut u.b_offset[1], -r..=r, format!("{l2} y"));
+                labeled_slider(ui, &mut u.strength, 0.0..=1.0, "Strength");
                 cycle_checkbox(ui, &mut u.cycle);
             }
             Effect::Invert(u) => {
-                ui.add(egui::Slider::new(&mut u.amount, 0.0..=1.0).text("Amount"));
+                labeled_slider(ui, &mut u.amount, 0.0..=1.0, "Amount");
             }
             Effect::Grayscale(u) => {
-                ui.add(egui::Slider::new(&mut u.amount, 0.0..=1.0).text("Amount"));
+                labeled_slider(ui, &mut u.amount, 0.0..=1.0, "Amount");
             }
             Effect::HueRotate(u) => {
                 use std::f32::consts::PI;
-                ui.add(egui::Slider::new(&mut u.angle, -PI..=PI).text("Angle (rad)"));
+                labeled_slider(ui, &mut u.angle, -PI..=PI, "Angle (rad)");
             }
             Effect::Saturation(u) => {
-                ui.add(egui::Slider::new(&mut u.sat, 0.0..=2.0).text("Saturation"));
+                labeled_slider(ui, &mut u.sat, 0.0..=2.0, "Saturation");
             }
             Effect::Brightness(u) => {
-                ui.add(egui::Slider::new(&mut u.brightness, -1.0..=1.0).text("Brightness"));
+                labeled_slider(ui, &mut u.brightness, -1.0..=1.0, "Brightness");
             }
             Effect::Contrast(u) => {
-                ui.add(egui::Slider::new(&mut u.contrast, 0.0..=2.0).text("Contrast"));
+                labeled_slider(ui, &mut u.contrast, 0.0..=2.0, "Contrast");
             }
             Effect::Wave(u) => {
                 let mut vertical = u.axis >= 0.5;
@@ -904,22 +904,22 @@ impl Effect {
                     ui.selectable_value(&mut vertical, true, "Vertical");
                 });
                 u.axis = if vertical { 1.0 } else { 0.0 };
-                ui.add(egui::Slider::new(&mut u.amplitude, 0.0..=0.2).text("Amplitude"));
-                ui.add(egui::Slider::new(&mut u.freq, 0.0..=100.0).text("Frequency"));
+                labeled_slider(ui, &mut u.amplitude, 0.0..=0.2, "Amplitude");
+                labeled_slider(ui, &mut u.freq, 0.0..=100.0, "Frequency");
                 use std::f32::consts::PI;
-                ui.add(egui::Slider::new(&mut u.phase, 0.0..=2.0 * PI).text("Phase"));
+                labeled_slider(ui, &mut u.phase, 0.0..=2.0 * PI, "Phase");
             }
             Effect::BlockDisplace(u) => {
-                ui.add(egui::Slider::new(&mut u.blocks, 2.0..=128.0).text("Blocks"));
-                ui.add(egui::Slider::new(&mut u.displacement, 0.0..=0.2).text("Displacement"));
-                ui.add(egui::Slider::new(&mut u.seed, 0.0..=100.0).text("Seed"));
+                labeled_slider(ui, &mut u.blocks, 2.0..=128.0, "Blocks");
+                labeled_slider(ui, &mut u.displacement, 0.0..=0.2, "Displacement");
+                labeled_slider(ui, &mut u.seed, 0.0..=100.0, "Seed");
             }
             Effect::Pixelate(u) => {
-                ui.add(egui::Slider::new(&mut u.cells, 4.0..=512.0).text("Cells"));
+                labeled_slider(ui, &mut u.cells, 4.0..=512.0, "Cells");
             }
             Effect::Palette(u) => {
-                ui.add(egui::Slider::new(&mut u.cells, 1.0..=256.0).text("Cells"));
-                ui.add(egui::Slider::new(&mut u.levels, 2.0..=32.0).text("Levels"));
+                labeled_slider(ui, &mut u.cells, 1.0..=256.0, "Cells");
+                labeled_slider(ui, &mut u.levels, 2.0..=32.0, "Levels");
             }
             Effect::Mirror(u) => {
                 let mut horizontal = u.axis >= 0.5;
@@ -929,16 +929,34 @@ impl Effect {
                     ui.selectable_value(&mut horizontal, true, "Horizontal");
                 });
                 u.axis = if horizontal { 1.0 } else { 0.0 };
-                ui.add(egui::Slider::new(&mut u.position, 0.0..=1.0).text("Position"));
+                labeled_slider(ui, &mut u.position, 0.0..=1.0, "Position");
             }
             Effect::Warp(u) => {
-                ui.add(egui::Slider::new(&mut u.center[0], 0.0..=1.0).text("Center X"));
-                ui.add(egui::Slider::new(&mut u.center[1], 0.0..=1.0).text("Center Y"));
-                ui.add(egui::Slider::new(&mut u.radius, 0.0..=1.0).text("Radius"));
-                ui.add(egui::Slider::new(&mut u.strength, -1.0..=1.0).text("Strength"));
+                labeled_slider(ui, &mut u.center[0], 0.0..=1.0, "Center X");
+                labeled_slider(ui, &mut u.center[1], 0.0..=1.0, "Center Y");
+                labeled_slider(ui, &mut u.radius, 0.0..=1.0, "Radius");
+                labeled_slider(ui, &mut u.strength, -1.0..=1.0, "Strength");
             }
         }
     }
+}
+
+/// A parameter slider with its caption on the line above and the track filling
+/// the panel width. egui's inline `Slider::text` places the caption to the
+/// right of the track, which overruns the fixed-width control panel for longer
+/// labels (e.g. "Angle (rad)", "Displacement") and spills into the canvas.
+/// Putting the label on its own line removes that horizontal contention.
+fn labeled_slider(
+    ui: &mut egui::Ui,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    label: impl Into<egui::WidgetText>,
+) {
+    ui.label(label);
+    // Fill the remaining row width with the track, leaving room for the value
+    // box; clamp so it stays usable if the panel is ever very narrow.
+    ui.spacing_mut().slider_width = (ui.available_width() - 56.0).max(80.0);
+    ui.add(egui::Slider::new(value, range));
 }
 
 /// Shared "Cycle edges (wrap)" checkbox for the offset-based effects. The flag
