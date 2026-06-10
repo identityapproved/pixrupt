@@ -6,6 +6,12 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-10 — README GitHub mirror note (branch `docs/meta-readme-github-mirror`)
+
+Note that Codeberg is canonical and the GitHub repo is a read-only backup mirror (added after migrating the repo from SHA-256 to SHA-1 so GitHub could host it).
+
+- [ ] [`README.md`](README.md) — add a **Source** blockquote after the intro: canonical repo = Codeberg, GitHub = backup mirror; develop/issues/PRs on Codeberg.
+
 ## 2026-06-09 — randomizer (branch `feat/effects-randomizer`)
 
 Randomize all of the active effect's values, two ways: a "rndm" button (beside Reset) and a click on the canvas. Each slider param is drawn uniformly from its UI range; toggles flip at random. Self-contained xorshift64* PRNG — no `rand` dependency.

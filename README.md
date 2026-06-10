@@ -8,6 +8,12 @@ the dropdown, tune it with sliders (and drag directly on the image for the
 offset-based ones), then save to PNG, JPEG, BMP, or GIF at the source
 resolution.
 
+> **Source:** the canonical repository is on
+> [Codeberg](https://codeberg.org/identityapproved/pixrupt). The
+> [GitHub repository](https://github.com/identityapproved/pixrupt) is a
+> read-only backup mirror — develop, file issues, and open pull/merge requests
+> on Codeberg.
+
 ## Features
 
 - Live GPU preview — each effect is a WGSL shader, updated every frame.
