@@ -6,6 +6,12 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-10 — pin control panel width (branch `fix/ui-panel-width`)
+
+The left panel re-fit its width (shoving the canvas) when switching to an effect with longer slider labels. Pin it with `exact_width` so content no longer drives panel size.
+
+- [ ] [`src/main.rs`](src/main.rs) — `SidePanel::left` `default_width(220.0)` → `exact_width(220.0)`.
+
 ## 2026-06-10 — no effect by default (n0n3 passthrough) (branch `feat/effects-none`)
 
 Startup should show the raw image, no effect. Add a passthrough `n0n3` effect as the new `Effect::default()`; picker gets a standalone "no effect" row above the category groups (the way back to a clean image).
