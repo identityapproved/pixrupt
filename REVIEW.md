@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-10 — mrr mirror/reflect effect (branch `feat/effects-mirror`)
+
+v0.3 distortion: mirror/reflect. Fold one side of the image across a line onto the other; line orientation (vertical/horizontal) + position. Drag-interactive (slides the line); randomizable.
+
+- [ ] [`shaders/mirror.wgsl`](shaders/mirror.wgsl) — new shader: pick axis coord, reflect coords past `position` back across the line (`2*position - c`), sample; Repeat sampler wraps out-of-range.
+- [ ] [`src/effects.rs`](src/effects.rs) — new `MirrorUniforms { axis, position, _pad[2] }` (default vertical/0.5) + `CanvasDrag` (slides `position` along the axis, clamped); `EffectKind::Mirror` wired through CATEGORIES (distortion), ALL (→13), label `mrr`, subtitle, shader_source, default_effect, kind, uniform_bytes, scaled (no-op), randomize, ui (Line axis + Position); added to `drag` dispatch and `draggable()`.
+
 ## 2026-06-10 — palm0$ palette quantize effect (branch `feat/effects-palette`)
 
 v0.3 distortion: palette quantize / mosaic. Pixelate to an n-cell grid, then posterize each channel to `levels` steps. Two sliders (Cells, Levels); not draggable. (Grain pre-pass from ROADMAP deferred.)

@@ -364,6 +364,37 @@ impl Default for PaletteUniforms {
     }
 }
 
+/// `mrr` — mirror / reflect across a line. 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct MirrorUniforms {
+    /// Line orientation: `0.0` = vertical (mirror left/right), `1.0` =
+    /// horizontal (mirror top/bottom). Boolean carried as f32.
+    pub axis: f32,
+    /// Mirror-line position along the axis, in `[0, 1]`.
+    pub position: f32,
+    pub _pad: [f32; 2],
+}
+
+impl Default for MirrorUniforms {
+    fn default() -> Self {
+        Self {
+            axis: 0.0,
+            position: 0.5,
+            _pad: [0.0; 2],
+        }
+    }
+}
+
+impl CanvasDrag for MirrorUniforms {
+    /// Dragging slides the mirror line along its axis (x for a vertical line,
+    /// y for a horizontal one), clamped to the image.
+    fn drag(&mut self, du: f32, dv: f32) {
+        let d = if self.axis >= 0.5 { dv } else { du };
+        self.position = (self.position + d).clamp(0.0, 1.0);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Effect dispatch.
 // ---------------------------------------------------------------------------
@@ -385,6 +416,7 @@ pub enum EffectKind {
     BlockDisplace,
     Pixelate,
     Palette,
+    Mirror,
 }
 
 impl EffectKind {
@@ -414,12 +446,13 @@ impl EffectKind {
                 EffectKind::BlockDisplace,
                 EffectKind::Pixelate,
                 EffectKind::Palette,
+                EffectKind::Mirror,
             ],
         ),
     ];
 
     /// All effects, in dropdown order.
-    pub const ALL: [EffectKind; 12] = [
+    pub const ALL: [EffectKind; 13] = [
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
         EffectKind::Invert,
@@ -432,6 +465,7 @@ impl EffectKind {
         EffectKind::BlockDisplace,
         EffectKind::Pixelate,
         EffectKind::Palette,
+        EffectKind::Mirror,
     ];
 
     /// Styled id shown in the UI.
@@ -449,6 +483,7 @@ impl EffectKind {
             EffectKind::BlockDisplace => "blkdsp",
             EffectKind::Pixelate => "pxl8",
             EffectKind::Palette => "palm0$",
+            EffectKind::Mirror => "mrr",
         }
     }
 
@@ -467,6 +502,7 @@ impl EffectKind {
             EffectKind::BlockDisplace => "block displace",
             EffectKind::Pixelate => "pixelate",
             EffectKind::Palette => "palette quantize",
+            EffectKind::Mirror => "mirror",
         }
     }
 
@@ -485,6 +521,7 @@ impl EffectKind {
             EffectKind::BlockDisplace => include_str!("../shaders/block.wgsl"),
             EffectKind::Pixelate => include_str!("../shaders/pixelate.wgsl"),
             EffectKind::Palette => include_str!("../shaders/palette.wgsl"),
+            EffectKind::Mirror => include_str!("../shaders/mirror.wgsl"),
         }
     }
 
@@ -503,6 +540,7 @@ impl EffectKind {
             EffectKind::BlockDisplace => Effect::BlockDisplace(Default::default()),
             EffectKind::Pixelate => Effect::Pixelate(Default::default()),
             EffectKind::Palette => Effect::Palette(Default::default()),
+            EffectKind::Mirror => Effect::Mirror(Default::default()),
         }
     }
 }
@@ -523,6 +561,7 @@ pub enum Effect {
     BlockDisplace(BlockDisplaceUniforms),
     Pixelate(PixelateUniforms),
     Palette(PaletteUniforms),
+    Mirror(MirrorUniforms),
 }
 
 impl Default for Effect {
@@ -547,6 +586,7 @@ impl Effect {
             Effect::BlockDisplace(_) => EffectKind::BlockDisplace,
             Effect::Pixelate(_) => EffectKind::Pixelate,
             Effect::Palette(_) => EffectKind::Palette,
+            Effect::Mirror(_) => EffectKind::Mirror,
         }
     }
 
@@ -566,6 +606,7 @@ impl Effect {
             Effect::BlockDisplace(u) => bytemuck::bytes_of(u),
             Effect::Pixelate(u) => bytemuck::bytes_of(u),
             Effect::Palette(u) => bytemuck::bytes_of(u),
+            Effect::Mirror(u) => bytemuck::bytes_of(u),
         }
     }
 
@@ -637,6 +678,9 @@ impl Effect {
                 u.cells *= m;
                 Effect::Palette(u)
             }
+            // Mirror has no magnitude to scale: `position` is a location and
+            // `axis` a flag, so the multiplier is a no-op.
+            Effect::Mirror(u) => Effect::Mirror(u),
         }
     }
 
@@ -687,6 +731,10 @@ impl Effect {
                 u.cells = rng.range(1.0, 256.0);
                 u.levels = rng.range(2.0, 32.0);
             }
+            Effect::Mirror(u) => {
+                u.position = rng.range(0.0, 1.0);
+                u.axis = rng.flag();
+            }
         }
     }
 
@@ -701,6 +749,7 @@ impl Effect {
         match self {
             Effect::Chromatic(u) => u.drag(du, dv),
             Effect::ChannelShift(u) => u.drag(du, dv),
+            Effect::Mirror(u) => u.drag(du, dv),
             _ => {}
         }
     }
@@ -708,7 +757,10 @@ impl Effect {
     /// Whether the active effect responds to canvas drags (drives the cursor
     /// affordance and the "drag on the image" hint).
     pub fn draggable(&self) -> bool {
-        matches!(self, Effect::Chromatic(_) | Effect::ChannelShift(_))
+        matches!(
+            self,
+            Effect::Chromatic(_) | Effect::ChannelShift(_) | Effect::Mirror(_)
+        )
     }
 
     /// Draw the active effect's parameter controls into the side panel.
@@ -784,6 +836,16 @@ impl Effect {
             Effect::Palette(u) => {
                 ui.add(egui::Slider::new(&mut u.cells, 1.0..=256.0).text("Cells"));
                 ui.add(egui::Slider::new(&mut u.levels, 2.0..=32.0).text("Levels"));
+            }
+            Effect::Mirror(u) => {
+                let mut horizontal = u.axis >= 0.5;
+                ui.horizontal(|ui| {
+                    ui.label("Line");
+                    ui.selectable_value(&mut horizontal, false, "Vertical");
+                    ui.selectable_value(&mut horizontal, true, "Horizontal");
+                });
+                u.axis = if horizontal { 1.0 } else { 0.0 };
+                ui.add(egui::Slider::new(&mut u.position, 0.0..=1.0).text("Position"));
             }
         }
     }
