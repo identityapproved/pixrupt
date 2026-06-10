@@ -225,9 +225,12 @@ impl Pixrupt {
         // can be pushed past its normal range. Toggles are not scaled.
         // `SliderClamping::Always` clamps both drag and manual entry to the
         // range, so a typed-in huge number can't blow the value up.
+        // Caption above, track fills width (matches the per-effect sliders, so
+        // nothing overflows the fixed-width panel).
+        ui.label("Multiplier");
+        ui.spacing_mut().slider_width = (ui.available_width() - 56.0).max(80.0);
         ui.add(
             egui::Slider::new(&mut self.multiplier, 1.0..=100.0)
-                .text("Multiplier")
                 .step_by(1.0)
                 .max_decimals(0)
                 .clamping(egui::SliderClamping::Always),

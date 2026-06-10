@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-06-10 — fix slider label overflow (branch `fix/ui-slider-overflow`)
+
+egui's inline `Slider::text` puts the caption right of the track, so long labels (e.g. "Angle (rad)", "Displacement") overran the fixed-width panel and spilled into the canvas. Move captions to their own line above a width-filling track. Verified in-app with h3u$hft.
+
+- [ ] [`src/effects.rs`](src/effects.rs) — new `labeled_slider` helper (caption above, `slider_width` filled to available); all ~29 `Effect::ui` sliders converted from `.text(..)` to `labeled_slider`.
+- [ ] [`src/main.rs`](src/main.rs) — multiplier slider converted to the same label-above style.
+
 ## 2026-06-10 — pin control panel width (branch `fix/ui-panel-width`)
 
 The left panel re-fit its width (shoving the canvas) when switching to an effect with longer slider labels. Pin it with `exact_width` so content no longer drives panel size.
