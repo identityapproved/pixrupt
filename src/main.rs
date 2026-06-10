@@ -336,9 +336,12 @@ impl eframe::App for Pixrupt {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // Left column: all controls. The body lives in `controls_ui` so it can
         // be driven headless by egui_kittest (no wgpu canvas needed).
+        // `exact_width` (not `default_width`) pins the panel so it doesn't
+        // re-fit — and shove the canvas — when effects with longer slider
+        // labels become active.
         egui::SidePanel::left("controls")
             .resizable(false)
-            .default_width(220.0)
+            .exact_width(220.0)
             .show(ctx, |ui| self.controls_ui(ui));
 
         // Center: the GPU-rendered preview canvas.
