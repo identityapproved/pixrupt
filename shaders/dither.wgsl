@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // dthr — ordered dither: quantize each channel to `levels` steps, using a 4x4
-// Bayer matrix as a per-pixel threshold so the quantization error is diffused
-// into a stable crosshatch pattern rather than flat banding. The Bayer index
-// comes from the screen-pixel coordinate (`@builtin(position)`), so the dot
-// grid is device-pixel-locked, matching the classic look.
+// Bayer matrix as the per-cell threshold so the quantization error is diffused
+// into a stable crosshatch pattern rather than flat banding. The image is first
+// bucketed into a `cells`-wide grid (resolution-independent), and both the
+// colour sample and the Bayer index are taken per cell — so the dot pattern
+// stays coarse enough to read on large canvases instead of collapsing into
+// invisible per-device-pixel noise.
 
 struct Uniforms {
+    cells: f32,
     levels: f32,
     _p0: f32,
     _p1: f32,
-    _p2: f32,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -51,10 +53,14 @@ fn bayer(px: vec2<i32>) -> f32 {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let c = textureSample(tex, samp, in.uv);
+    let cells = max(u.cells, 1.0);
+    // Bucket into a uv grid; sample and dither per cell, not per device pixel.
+    let cell = floor(in.uv * cells);
+    let center = (cell + 0.5) / cells;
+    let c = textureSample(tex, samp, center);
     let n = max(u.levels, 2.0);
     let steps = n - 1.0;
-    let t = bayer(vec2<i32>(i32(in.pos.x), i32(in.pos.y)));
+    let t = bayer(vec2<i32>(i32(cell.x), i32(cell.y)));
     // Add the Bayer threshold before snapping to the nearest level.
     let q = floor(c.rgb * steps + 0.5 + t) / steps;
     return vec4<f32>(clamp(q, vec3<f32>(0.0), vec3<f32>(1.0)), c.a);

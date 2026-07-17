@@ -6,6 +6,33 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-17 — hide dead multiplier (branch `feat/effects-expand`)
+
+The global Multiplier is a no-op for effects whose only params are levels/counts/locations (dither `levels`, threshold `cutoff`, mirror `position`) — `scaled()` leaves them untouched — so it read as broken. Add `Effect::scalable()` and only show the Multiplier when the active effect actually has a magnitude to scale.
+
+- [ ] [`src/effects.rs`](src/effects.rs) — new `Effect::scalable()` (false for None/Threshold/Dither/Mirror).
+- [ ] [`src/main.rs`](src/main.rs) — `params_ui` gates the Multiplier label+slider+separator behind `effect.scalable()`.
+
+## 2026-07-17 — warp: circular falloff (branch `feat/effects-expand`)
+
+Audit of all shaders for aspect/aliasing issues after the halftone fix. Only `w4rp` shared the class: `length(uv - center)` measured the falloff in uv, so the warp region was an ellipse on non-square images. Measure the radius in image-square space (x delta scaled by `textureDimensions` aspect) for a true circle; displacement still follows the raw uv delta. Blocky effects (`pxl8`/`palm0$`/`blkdsp`) keep their rectangular-in-uv cells by design; `crt`'s smooth cosine can still shimmer at extreme scanline counts (needs display resolution to fix — left as-is).
+
+- [ ] [`shaders/warp.wgsl`](shaders/warp.wgsl) — radius measured in aspect-corrected space; comment updated.
+- [ ] [`src/effects.rs`](src/effects.rs) — `scaled` Warp: multiply `strength` only, not `radius` (scaling the radius blanketed the whole image at high multipliers instead of warping harder).
+
+## 2026-07-17 — halftone: round dots + anti-alias (branch `feat/effects-expand`)
+
+`hlft` dots were elliptical on non-square images (square-in-uv cells) and the hard `step()` edge aliased the varying dot grid into moiré rings ("mandala" look). Square the cells in image space via `textureDimensions` aspect (columns = `cells`, rows = `cells / aspect`) so dots are circular, and anti-alias the disc edge with `smoothstep` over ~one screen pixel (`fwidth`) to kill the moiré.
+
+- [ ] [`shaders/halftone.wgsl`](shaders/halftone.wgsl) — aspect-square grid; `step()` → `smoothstep` AA edge.
+
+## 2026-07-17 — dither: per-cell grid + slider direction (branch `feat/effects-expand`)
+
+Two `dthr` fixes. (1) The Bayer threshold was taken per **device pixel**, so on a large canvas the pattern collapsed into near-invisible high-frequency noise. Rewrite to bucket the image into a `cells`-wide uv grid and sample+dither per cell — resolution-independent, visibly chunky; a new "Cells" slider sets dot size. (2) The `levels` slider ran backwards (raising it = finer quantization = closer to original); expose an "Amount" (1..6) that grows with the effect, mapped to `levels = 8 - amount`.
+
+- [ ] [`shaders/dither.wgsl`](shaders/dither.wgsl) — `Uniforms` gains `cells`; sample+Bayer per uv cell instead of per `@builtin(position)` pixel.
+- [ ] [`src/effects.rs`](src/effects.rs) — `DitherUniforms` gains `cells` (default 128, levels default 3); `ui` adds "Cells" (16..512) slider and keeps inverted "Amount" (1..6); randomize sets `cells 32..256`, `levels 2..7`.
+
 ## 2026-07-17 — halftone & dither effects (branch `feat/effects-expand`)
 
 Add the v0.4 effect quartet as single-pass WGSL effects (no stack needed), under a new "halftone & dither" picker category: `thrsh` (threshold — 1-bit Rec.601 luma cut), `dthr` (ordered 4x4 Bayer dither, per-channel quantize to N levels, device-pixel-locked pattern), `crt` (scanlines — cosine raster darkening, count + strength), `hlft` (halftone dot screen — per-cell luma drives black-ink disc radius on white). Each follows the established per-effect pattern (uniform struct + WGSL + enum arms); the renderer auto-builds a pipeline per kind and `all_shaders_validate` covers the new shaders.

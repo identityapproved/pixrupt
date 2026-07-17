@@ -221,16 +221,19 @@ impl Pixrupt {
         // `SliderClamping::Always` clamps both drag and manual entry to the
         // range, so a typed-in huge number can't blow the value up.
         // Caption above, track fills width (matches the per-effect sliders, so
-        // nothing overflows the fixed-width panel).
-        ui.label("Multiplier");
-        ui.spacing_mut().slider_width = (ui.available_width() - 56.0).max(80.0);
-        ui.add(
-            egui::Slider::new(&mut self.multiplier, 1.0..=100.0)
-                .step_by(1.0)
-                .max_decimals(0)
-                .clamping(egui::SliderClamping::Always),
-        );
-        ui.separator();
+        // nothing overflows the fixed-width panel). Hidden for effects whose
+        // params are levels/counts/locations — there the multiplier is a no-op.
+        if self.effect.scalable() {
+            ui.label("Multiplier");
+            ui.spacing_mut().slider_width = (ui.available_width() - 56.0).max(80.0);
+            ui.add(
+                egui::Slider::new(&mut self.multiplier, 1.0..=100.0)
+                    .step_by(1.0)
+                    .max_decimals(0)
+                    .clamping(egui::SliderClamping::Always),
+            );
+            ui.separator();
+        }
         // Randomize the active effect's values (same as clicking the canvas).
         // Lives with the params it shuffles, so it only exists while an effect
         // is active.

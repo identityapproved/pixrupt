@@ -38,15 +38,23 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> VsOut {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let n = max(u.cells, 1.0);
-    let cell = floor(in.uv * n);
-    let center = (cell + 0.5) / n;
+    // Square the cells in image space so the dots stay circular on non-square
+    // images: `cells` counts columns; the row count follows the aspect ratio.
+    let dims = vec2<f32>(textureDimensions(tex));
+    let aspect = dims.x / max(dims.y, 1.0);
+    let grid = vec2<f32>(n, max(n / aspect, 1.0));
+    let cell = floor(in.uv * grid);
+    let center = (cell + 0.5) / grid;
     let c = textureSample(tex, samp, center);
     let luma = dot(c.rgb, vec3<f32>(0.299, 0.587, 0.114));
-    // Position within the cell, in cell units, centred on the dot.
-    let local = in.uv * n - (cell + 0.5);
+    // Position within the cell, in (now isotropic) cell units, centred on dot.
+    let local = in.uv * grid - (cell + 0.5);
     let dist = length(local);
     // Darker tone -> larger ink disc. 0.5 fills the cell to its inscribed edge.
     let radius = sqrt(clamp(1.0 - luma, 0.0, 1.0)) * 0.5;
-    let ink = step(dist, radius);
+    // Anti-alias the disc edge (smoothstep over ~one screen pixel) so the dot
+    // grid doesn't alias into moiré rings.
+    let aa = max(fwidth(dist), 1e-4);
+    let ink = 1.0 - smoothstep(radius - aa, radius + aa, dist);
     return vec4<f32>(vec3<f32>(1.0 - ink), c.a);
 }

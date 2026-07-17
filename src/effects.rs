@@ -456,16 +456,22 @@ impl Default for ThresholdUniforms {
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct DitherUniforms {
+    /// Dither grid resolution: number of cells across the image. Fewer cells =
+    /// chunkier, more visible dither dots. Dithering happens per cell (not per
+    /// device pixel), so the pattern is resolution-independent and stays coarse
+    /// enough to read on large canvases.
+    pub cells: f32,
     /// Quantization steps per channel (2 = 1-bit per channel / 8 colors).
     pub levels: f32,
-    pub _pad: [f32; 3],
+    pub _pad: [f32; 2],
 }
 
 impl Default for DitherUniforms {
     fn default() -> Self {
         Self {
-            levels: 2.0,
-            _pad: [0.0; 3],
+            cells: 128.0,
+            levels: 3.0,
+            _pad: [0.0; 2],
         }
     }
 }
@@ -865,8 +871,10 @@ impl Effect {
             // `axis` a flag, so the multiplier is a no-op.
             Effect::Mirror(u) => Effect::Mirror(u),
             Effect::Warp(mut u) => {
-                // Scale the warp magnitude; leave the centre (a location) put.
-                u.radius *= m;
+                // Scale the warp magnitude only. `radius` is a spatial extent
+                // (like pixelate cells / mirror position) and `center` a
+                // location — scaling `radius` too would just blanket the whole
+                // image at high multipliers instead of warping harder.
                 u.strength *= m;
                 Effect::Warp(u)
             }
@@ -884,6 +892,21 @@ impl Effect {
                 Effect::Halftone(u)
             }
         }
+    }
+
+    /// Whether [`scaled`](Effect::scaled) actually changes anything for this
+    /// effect — i.e. it has a slider-backed *magnitude*, not just level/count/
+    /// location params. Drives whether the UI shows the global multiplier: for
+    /// effects with nothing to scale (threshold cutoff, dither levels, mirror
+    /// position) the multiplier is a no-op, so the panel hides it.
+    pub fn scalable(&self) -> bool {
+        !matches!(
+            self,
+            Effect::None(_)
+                | Effect::Threshold(_)
+                | Effect::Dither(_)
+                | Effect::Mirror(_)
+        )
     }
 
     /// Randomize the current effect's parameters in place (keeps the active
@@ -940,7 +963,10 @@ impl Effect {
                 u.axis = rng.flag();
             }
             Effect::Threshold(u) => u.cutoff = rng.range(0.1, 0.9),
-            Effect::Dither(u) => u.levels = rng.range(2.0, 8.0),
+            Effect::Dither(u) => {
+                u.cells = rng.range(32.0, 256.0);
+                u.levels = rng.range(2.0, 7.0);
+            }
             Effect::Crt(u) => {
                 u.count = rng.range(60.0, 600.0);
                 u.strength = rng.range(0.0, 1.0);
@@ -1077,7 +1103,15 @@ impl Effect {
                 labeled_slider(ui, &mut u.cutoff, 0.0..=1.0, "Cutoff");
             }
             Effect::Dither(u) => {
-                labeled_slider(ui, &mut u.levels, 2.0..=8.0, "Levels");
+                // Grid resolution: drag down for chunkier, more obvious dots.
+                labeled_slider(ui, &mut u.cells, 16.0..=512.0, "Cells");
+                // Fewer levels = coarser quantization = stronger dither, which
+                // reads backwards on a slider. Expose an "Amount" that grows
+                // with the effect (amount 1 -> 8 levels/subtle, amount 6 -> 2
+                // levels/strong) and map it back to the shader's level count.
+                let mut amount = 8.0 - u.levels;
+                labeled_slider(ui, &mut amount, 1.0..=6.0, "Amount");
+                u.levels = 8.0 - amount;
             }
             Effect::Crt(u) => {
                 labeled_slider(ui, &mut u.count, 20.0..=800.0, "Scanlines");
