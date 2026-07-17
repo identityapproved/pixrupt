@@ -161,56 +161,51 @@ impl Pixrupt {
     /// Split out of `update` so egui_kittest can exercise it without the wgpu
     /// canvas (which needs a live render state).
     fn controls_ui(&mut self, ui: &mut egui::Ui) {
-        ui.heading("pixrupt");
-        ui.separator();
-        // Open the in-app browsers (drawn later, after panels).
-        ui.horizontal(|ui| {
-            if ui.button("Load image…").clicked() {
-                self.picker.open();
-            }
-            if ui.button("Save image…").clicked() {
-                // Default name: pixrupt_<UTC timestamp>.<source ext>,
-                // preserving the loaded image's extension/format.
-                let name = format!("pixrupt_{}.{}", timestamp(), self.source_ext);
-                self.save_dialog
-                    .open(name, self.source_ext.clone(), self.source_dir.clone());
-            }
-        });
-        // Surface the last load/save failure, if any.
+        // Surface the last load/save failure, if any. The load/save/options
+        // buttons themselves live in `actions_ui`, pinned to the panel bottom.
         if let Some(err) = &self.error {
             ui.colored_label(egui::Color32::RED, err);
+            ui.separator();
         }
-        ui.separator();
-        // Effect picker. Click a row to switch effects; selecting a different
-        // kind swaps in that effect's defaults. Rows are grouped under
-        // highlighted category headings; each row shows the styled id, the line
-        // below the active kind's plain name.
+        // Effect picker: one collapsible list per category, collapsed by
+        // default, each effect a checkbox. Checkboxes (not radio/selectable)
+        // anticipate future multi-select — for now only one effect is active at
+        // a time, so ticking a box swaps to that effect and unticks the rest.
+        // Ticking randomizes the effect's parameters (a fresh look each time);
+        // unticking the active box returns to the default no-effect state.
+        // `None` is that default state, not a pickable effect — it isn't listed
+        // here; unticking is the way back to it.
         ui.label("Effect");
         let active = self.effect.kind();
-        // "No effect" leads, above the category groups — the startup state and
-        // the way back to a clean image.
-        if ui
-            .selectable_label(active == EffectKind::None, EffectKind::None.label())
-            .clicked()
-            && active != EffectKind::None
-        {
-            self.effect = EffectKind::None.default_effect();
-        }
         for (group, kinds) in EffectKind::CATEGORIES {
             ui.add_space(2.0);
-            // Highlighted (strong, accented) group heading.
-            ui.label(
-                egui::RichText::new(*group)
-                    .strong()
-                    .color(ui.visuals().hyperlink_color),
-            );
-            for &k in *kinds {
-                if ui.selectable_label(k == active, k.label()).clicked() && k != active {
-                    self.effect = k.default_effect();
-                }
-            }
+            egui::CollapsingHeader::new(*group)
+                .default_open(false)
+                .show(ui, |ui| {
+                    for &k in *kinds {
+                        let mut on = k == active;
+                        if ui.checkbox(&mut on, k.label()).changed() {
+                            if on {
+                                let mut e = k.default_effect();
+                                e.randomize(&mut self.rng);
+                                self.effect = e;
+                            } else {
+                                self.effect = EffectKind::None.default_effect();
+                            }
+                        }
+                    }
+                });
         }
+    }
+
+    /// Draw the right panel: everything that belongs to the *chosen* effect —
+    /// its plain name, its interaction hints, its parameter sliders, and the
+    /// global multiplier that scales them. `update` only shows this panel while
+    /// an effect is active, so it never renders for `EffectKind::None`.
+    fn params_ui(&mut self, ui: &mut egui::Ui) {
+        ui.heading(self.effect.kind().label());
         ui.label(self.effect.kind().subtitle());
+        ui.separator();
         if self.effect.draggable() {
             ui.label("Drag on the image to move it.");
         }
@@ -235,16 +230,63 @@ impl Pixrupt {
                 .max_decimals(0)
                 .clamping(egui::SliderClamping::Always),
         );
+        ui.separator();
+        // Randomize the active effect's values (same as clicking the canvas).
+        // Lives with the params it shuffles, so it only exists while an effect
+        // is active.
+        if ui.button("rndm").clicked() {
+            self.effect.randomize(&mut self.rng);
+        }
+    }
+
+    /// Draw the bottom action bar: three square, icon-only buttons (load, save,
+    /// options) pinned to the foot of the left panel. Load/save open the in-app
+    /// browsers (drawn later, after panels); options is a placeholder.
+    fn actions_ui(&mut self, ui: &mut egui::Ui) {
+        // Square buttons sized to split the panel width three ways, minus the
+        // inter-button spacing, so they fill the row without overflowing.
+        let gap = ui.spacing().item_spacing.x;
+        let side = ((ui.available_width() - 2.0 * gap) / 3.0).floor().max(24.0);
+        let sq = egui::vec2(side, side);
+        let glyph = |s: &str| egui::RichText::new(s).size(side * 0.5);
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
-            // Restore this effect's defaults.
-            if ui.button("r3$3t").clicked() {
-                self.effect.reset();
+            if ui
+                .add_sized(sq, egui::Button::new(glyph("📂")))
+                .on_hover_text("Load image")
+                .clicked()
+            {
+                self.picker.open();
             }
-            // Randomize all of this effect's values (same as clicking the
-            // canvas).
-            if ui.button("rndm").clicked() {
-                self.effect.randomize(&mut self.rng);
+            if ui
+                .add_sized(sq, egui::Button::new(glyph("💾")))
+                .on_hover_text("Save image")
+                .clicked()
+            {
+                // Default name: pixrupt_<UTC timestamp>.<source ext>,
+                // preserving the loaded image's extension/format.
+                let name = format!("pixrupt_{}.{}", timestamp(), self.source_ext);
+                self.save_dialog
+                    .open(name, self.source_ext.clone(), self.source_dir.clone());
             }
+            // Options: not wired up yet.
+            ui.add_sized(sq, egui::Button::new(glyph("⚙")))
+                .on_hover_text("Options (coming soon)");
+        });
+        ui.add_space(4.0);
+    }
+
+    /// Draw the window-wide top bar: the app name on the left, an exit button on
+    /// the right. Exit asks eframe to close the window.
+    fn top_bar_ui(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.heading("pixrupt");
+            // Push the exit button to the far right.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("✖").on_hover_text("Exit").clicked() {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
         });
     }
 
@@ -342,10 +384,34 @@ impl eframe::App for Pixrupt {
         // `exact_width` (not `default_width`) pins the panel so it doesn't
         // re-fit — and shove the canvas — when effects with longer slider
         // labels become active.
+        // Window-wide top bar: app name + exit. Shown before the side panel so
+        // it spans the full window width.
+        egui::TopBottomPanel::top("top_bar").show(ctx, |ui| self.top_bar_ui(ui));
+
         egui::SidePanel::left("controls")
             .resizable(false)
             .exact_width(220.0)
-            .show(ctx, |ui| self.controls_ui(ui));
+            .show(ctx, |ui| {
+                // Action bar pinned to the panel foot; the scrollable controls
+                // fill the space above it.
+                egui::TopBottomPanel::bottom("controls_actions")
+                    .show_inside(ui, |ui| self.actions_ui(ui));
+                egui::CentralPanel::default().show_inside(ui, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| self.controls_ui(ui));
+                });
+            });
+
+        // Right column: the active effect's parameters. Only exists while an
+        // effect is picked — with no effect there is nothing to adjust, so the
+        // canvas gets the space back.
+        if self.effect.kind() != EffectKind::None {
+            egui::SidePanel::right("params")
+                .resizable(false)
+                .exact_width(220.0)
+                .show(ctx, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| self.params_ui(ui));
+                });
+        }
 
         // Center: the GPU-rendered preview canvas.
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -364,9 +430,14 @@ impl eframe::App for Pixrupt {
                 size.y = avail.x / aspect;
             }
 
-            // Reserve the rect with drag sensing so the image is a direct-
-            // manipulation surface, not just a static preview.
-            let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+            // Claim the whole panel, then center the image rect inside it so the
+            // letterbox bars split evenly on both sides rather than pooling at
+            // the bottom-right. Sensing is bound to the image rect only, so
+            // clicks/drags on the empty bars don't count.
+            let (outer, _) = ui.allocate_exact_size(avail, egui::Sense::hover());
+            let rect = egui::Rect::from_center_size(outer.center(), size);
+            let response =
+                ui.interact(rect, ui.id().with("canvas"), egui::Sense::click_and_drag());
 
             // A click (press-release without a drag) randomizes the active
             // effect's values — a fast way to explore the parameter space.
@@ -441,50 +512,49 @@ mod tests {
     }
 
     fn harness() -> Harness<'static, Pixrupt> {
-        Harness::new_ui_state(|ui, app: &mut Pixrupt| app.controls_ui(ui), headless())
+        // Drive both the controls and the bottom action bar so tests can reach
+        // either.
+        Harness::new_ui_state(
+            |ui, app: &mut Pixrupt| {
+                app.controls_ui(ui);
+                app.actions_ui(ui);
+            },
+            headless(),
+        )
     }
 
-    /// Clicking a picker row switches the active effect and installs that
-    /// kind's defaults — the dropdown→effect wiring in `controls_ui`.
+    /// Expanding a category list and ticking an effect's checkbox makes that
+    /// kind active — the checkbox→effect wiring in `controls_ui`. (Ticking also
+    /// randomizes the params, so assert the kind, not exact values.)
     #[test]
     fn picker_selects_pixelate() {
         let mut h = harness();
         // Startup default is no effect, not pixelate.
         assert!(matches!(h.state().effect, Effect::None(_)));
+        // The list is collapsed by default; its checkboxes only exist once the
+        // "distortion" header is expanded.
+        h.get_by_label("distortion").click();
+        h.run();
         h.get_by_label("pxl8").click();
         h.run();
-        match h.state().effect {
-            // Selecting the kind installs its defaults (cells == 64).
-            Effect::Pixelate(u) => assert_eq!(u.cells, 64.0),
-            ref other => panic!("expected pixelate, got {:?}", other.kind().label()),
-        }
+        assert!(
+            matches!(h.state().effect, Effect::Pixelate(_)),
+            "expected pixelate, got {:?}",
+            h.state().effect.kind().label()
+        );
     }
 
-    /// Clicking the standalone "no effect" row returns to the passthrough
-    /// state from any active effect.
+    /// Unticking the active effect's checkbox returns to the default no-effect
+    /// state — the checkbox→`None` wiring in `controls_ui`.
     #[test]
-    fn picker_selects_none() {
+    fn unchecking_clears_to_none() {
         let mut h = harness();
-        h.state_mut().effect = EffectKind::Chromatic.default_effect();
+        h.state_mut().effect = EffectKind::Pixelate.default_effect();
+        h.get_by_label("distortion").click();
         h.run();
-        h.get_by_label("n0n3").click();
+        // Box is ticked because pixelate is active; clicking it unticks.
+        h.get_by_label("pxl8").click();
         h.run();
         assert!(matches!(h.state().effect, Effect::None(_)));
-    }
-
-    /// The r3$3t button restores the active effect's defaults — the
-    /// button→`Effect::reset` wiring.
-    #[test]
-    fn reset_restores_pixelate_defaults() {
-        let mut h = harness();
-        h.state_mut().effect =
-            Effect::Pixelate(effects::PixelateUniforms { cells: 7.0, _pad: [0.0; 3] });
-        h.run();
-        h.get_by_label("r3$3t").click();
-        h.run();
-        match h.state().effect {
-            Effect::Pixelate(u) => assert_eq!(u.cells, 64.0),
-            ref other => panic!("expected pixelate, got {:?}", other.kind().label()),
-        }
     }
 }

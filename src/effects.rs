@@ -815,11 +815,6 @@ impl Effect {
         }
     }
 
-    /// Reset the current effect to its defaults (keeps the active kind).
-    pub fn reset(&mut self) {
-        *self = self.kind().default_effect();
-    }
-
     /// Forward a canvas drag to the active effect. Effects that don't support
     /// direct manipulation ignore it.
     pub fn drag(&mut self, du: f32, dv: f32) {
