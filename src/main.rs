@@ -309,7 +309,13 @@ impl Pixrupt {
                 self.error = Some("Save failed: renderer not initialized".to_string());
                 return;
             };
-            match res.render_to_rgba(&rs.device, &rs.queue, w, h, self.effect.scaled(self.multiplier)) {
+            match res.render_to_rgba(
+                &rs.device,
+                &rs.queue,
+                w,
+                h,
+                self.effect.scaled(self.multiplier),
+            ) {
                 Ok(rgba) => rgba,
                 Err(e) => {
                     self.error = Some(format!("Save failed: {e}"));
@@ -436,8 +442,7 @@ impl eframe::App for Pixrupt {
             // clicks/drags on the empty bars don't count.
             let (outer, _) = ui.allocate_exact_size(avail, egui::Sense::hover());
             let rect = egui::Rect::from_center_size(outer.center(), size);
-            let response =
-                ui.interact(rect, ui.id().with("canvas"), egui::Sense::click_and_drag());
+            let response = ui.interact(rect, ui.id().with("canvas"), egui::Sense::click_and_drag());
 
             // A click (press-release without a drag) randomizes the active
             // effect's values — a fast way to explore the parameter space.
