@@ -434,6 +434,87 @@ impl CanvasDrag for WarpUniforms {
     }
 }
 
+/// `thrsh` — threshold (1-bit luma cut). 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct ThresholdUniforms {
+    /// Luma level (0..1) below which a fragment goes black, above which white.
+    pub cutoff: f32,
+    pub _pad: [f32; 3],
+}
+
+impl Default for ThresholdUniforms {
+    fn default() -> Self {
+        Self {
+            cutoff: 0.5,
+            _pad: [0.0; 3],
+        }
+    }
+}
+
+/// `dthr` — ordered (Bayer) dither. 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct DitherUniforms {
+    /// Dither grid resolution: number of cells across the image. Fewer cells =
+    /// chunkier, more visible dither dots. Dithering happens per cell (not per
+    /// device pixel), so the pattern is resolution-independent and stays coarse
+    /// enough to read on large canvases.
+    pub cells: f32,
+    /// Quantization steps per channel (2 = 1-bit per channel / 8 colors).
+    pub levels: f32,
+    pub _pad: [f32; 2],
+}
+
+impl Default for DitherUniforms {
+    fn default() -> Self {
+        Self {
+            cells: 128.0,
+            levels: 3.0,
+            _pad: [0.0; 2],
+        }
+    }
+}
+
+/// `crt` — scanlines / CRT raster. 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct CrtUniforms {
+    /// Number of scanlines spanning the image height.
+    pub count: f32,
+    /// Band depth: `0.0` off, `1.0` bands reach black.
+    pub strength: f32,
+    pub _pad: [f32; 2],
+}
+
+impl Default for CrtUniforms {
+    fn default() -> Self {
+        Self {
+            count: 240.0,
+            strength: 0.5,
+            _pad: [0.0; 2],
+        }
+    }
+}
+
+/// `hlft` — halftone dot screen. 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct HalftoneUniforms {
+    /// Grid resolution: number of dot cells across the image.
+    pub cells: f32,
+    pub _pad: [f32; 3],
+}
+
+impl Default for HalftoneUniforms {
+    fn default() -> Self {
+        Self {
+            cells: 80.0,
+            _pad: [0.0; 3],
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Effect dispatch.
 // ---------------------------------------------------------------------------
@@ -458,6 +539,10 @@ pub enum EffectKind {
     Palette,
     Mirror,
     Warp,
+    Threshold,
+    Dither,
+    Crt,
+    Halftone,
 }
 
 impl EffectKind {
@@ -492,11 +577,20 @@ impl EffectKind {
                 EffectKind::Warp,
             ],
         ),
+        (
+            "halftone & dither",
+            &[
+                EffectKind::Threshold,
+                EffectKind::Dither,
+                EffectKind::Crt,
+                EffectKind::Halftone,
+            ],
+        ),
     ];
 
     /// All effects, in dropdown order. `None` (passthrough) leads — it is the
     /// startup default and the "no effect" choice.
-    pub const ALL: [EffectKind; 15] = [
+    pub const ALL: [EffectKind; 19] = [
         EffectKind::None,
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
@@ -512,6 +606,10 @@ impl EffectKind {
         EffectKind::Palette,
         EffectKind::Mirror,
         EffectKind::Warp,
+        EffectKind::Threshold,
+        EffectKind::Dither,
+        EffectKind::Crt,
+        EffectKind::Halftone,
     ];
 
     /// Styled id shown in the UI.
@@ -532,6 +630,10 @@ impl EffectKind {
             EffectKind::Palette => "palm0$",
             EffectKind::Mirror => "mrr",
             EffectKind::Warp => "w4rp",
+            EffectKind::Threshold => "thrsh",
+            EffectKind::Dither => "dthr",
+            EffectKind::Crt => "crt",
+            EffectKind::Halftone => "hlft",
         }
     }
 
@@ -553,6 +655,10 @@ impl EffectKind {
             EffectKind::Palette => "palette quantize",
             EffectKind::Mirror => "mirror",
             EffectKind::Warp => "warp",
+            EffectKind::Threshold => "threshold",
+            EffectKind::Dither => "ordered dither",
+            EffectKind::Crt => "scanlines",
+            EffectKind::Halftone => "halftone",
         }
     }
 
@@ -574,6 +680,10 @@ impl EffectKind {
             EffectKind::Palette => include_str!("../shaders/palette.wgsl"),
             EffectKind::Mirror => include_str!("../shaders/mirror.wgsl"),
             EffectKind::Warp => include_str!("../shaders/warp.wgsl"),
+            EffectKind::Threshold => include_str!("../shaders/threshold.wgsl"),
+            EffectKind::Dither => include_str!("../shaders/dither.wgsl"),
+            EffectKind::Crt => include_str!("../shaders/crt.wgsl"),
+            EffectKind::Halftone => include_str!("../shaders/halftone.wgsl"),
         }
     }
 
@@ -595,6 +705,10 @@ impl EffectKind {
             EffectKind::Palette => Effect::Palette(Default::default()),
             EffectKind::Mirror => Effect::Mirror(Default::default()),
             EffectKind::Warp => Effect::Warp(Default::default()),
+            EffectKind::Threshold => Effect::Threshold(Default::default()),
+            EffectKind::Dither => Effect::Dither(Default::default()),
+            EffectKind::Crt => Effect::Crt(Default::default()),
+            EffectKind::Halftone => Effect::Halftone(Default::default()),
         }
     }
 }
@@ -618,6 +732,10 @@ pub enum Effect {
     Palette(PaletteUniforms),
     Mirror(MirrorUniforms),
     Warp(WarpUniforms),
+    Threshold(ThresholdUniforms),
+    Dither(DitherUniforms),
+    Crt(CrtUniforms),
+    Halftone(HalftoneUniforms),
 }
 
 impl Default for Effect {
@@ -646,6 +764,10 @@ impl Effect {
             Effect::Palette(_) => EffectKind::Palette,
             Effect::Mirror(_) => EffectKind::Mirror,
             Effect::Warp(_) => EffectKind::Warp,
+            Effect::Threshold(_) => EffectKind::Threshold,
+            Effect::Dither(_) => EffectKind::Dither,
+            Effect::Crt(_) => EffectKind::Crt,
+            Effect::Halftone(_) => EffectKind::Halftone,
         }
     }
 
@@ -668,6 +790,10 @@ impl Effect {
             Effect::Palette(u) => bytemuck::bytes_of(u),
             Effect::Mirror(u) => bytemuck::bytes_of(u),
             Effect::Warp(u) => bytemuck::bytes_of(u),
+            Effect::Threshold(u) => bytemuck::bytes_of(u),
+            Effect::Dither(u) => bytemuck::bytes_of(u),
+            Effect::Crt(u) => bytemuck::bytes_of(u),
+            Effect::Halftone(u) => bytemuck::bytes_of(u),
         }
     }
 
@@ -745,12 +871,42 @@ impl Effect {
             // `axis` a flag, so the multiplier is a no-op.
             Effect::Mirror(u) => Effect::Mirror(u),
             Effect::Warp(mut u) => {
-                // Scale the warp magnitude; leave the centre (a location) put.
-                u.radius *= m;
+                // Scale the warp magnitude only. `radius` is a spatial extent
+                // (like pixelate cells / mirror position) and `center` a
+                // location — scaling `radius` too would just blanket the whole
+                // image at high multipliers instead of warping harder.
                 u.strength *= m;
                 Effect::Warp(u)
             }
+            // Threshold `cutoff` is a luma level, not a magnitude: no-op.
+            Effect::Threshold(u) => Effect::Threshold(u),
+            // Dither `levels` is a count: no-op.
+            Effect::Dither(u) => Effect::Dither(u),
+            Effect::Crt(mut u) => {
+                // Scale the band depth; leave `count` (a frequency) intact.
+                u.strength *= m;
+                Effect::Crt(u)
+            }
+            Effect::Halftone(mut u) => {
+                u.cells *= m;
+                Effect::Halftone(u)
+            }
         }
+    }
+
+    /// Whether [`scaled`](Effect::scaled) actually changes anything for this
+    /// effect — i.e. it has a slider-backed *magnitude*, not just level/count/
+    /// location params. Drives whether the UI shows the global multiplier: for
+    /// effects with nothing to scale (threshold cutoff, dither levels, mirror
+    /// position) the multiplier is a no-op, so the panel hides it.
+    pub fn scalable(&self) -> bool {
+        !matches!(
+            self,
+            Effect::None(_)
+                | Effect::Threshold(_)
+                | Effect::Dither(_)
+                | Effect::Mirror(_)
+        )
     }
 
     /// Randomize the current effect's parameters in place (keeps the active
@@ -806,6 +962,16 @@ impl Effect {
                 u.position = rng.range(0.0, 1.0);
                 u.axis = rng.flag();
             }
+            Effect::Threshold(u) => u.cutoff = rng.range(0.1, 0.9),
+            Effect::Dither(u) => {
+                u.cells = rng.range(32.0, 256.0);
+                u.levels = rng.range(2.0, 7.0);
+            }
+            Effect::Crt(u) => {
+                u.count = rng.range(60.0, 600.0);
+                u.strength = rng.range(0.0, 1.0);
+            }
+            Effect::Halftone(u) => u.cells = rng.range(16.0, 200.0),
             Effect::Warp(u) => {
                 u.center[0] = rng.range(0.0, 1.0);
                 u.center[1] = rng.range(0.0, 1.0);
@@ -832,10 +998,7 @@ impl Effect {
     pub fn draggable(&self) -> bool {
         matches!(
             self,
-            Effect::Chromatic(_)
-                | Effect::ChannelShift(_)
-                | Effect::Mirror(_)
-                | Effect::Warp(_)
+            Effect::Chromatic(_) | Effect::ChannelShift(_) | Effect::Mirror(_) | Effect::Warp(_)
         )
     }
 
@@ -862,7 +1025,11 @@ impl Effect {
                     ui.selectable_value(&mut cmy, true, "CMY");
                 });
                 u.mode = if cmy { 1.0 } else { 0.0 };
-                let (l0, l1, l2) = if cmy { ("C", "M", "Y") } else { ("R", "G", "B") };
+                let (l0, l1, l2) = if cmy {
+                    ("C", "M", "Y")
+                } else {
+                    ("R", "G", "B")
+                };
                 labeled_slider(ui, &mut u.r_offset[0], -r..=r, format!("{l0} x"));
                 labeled_slider(ui, &mut u.r_offset[1], -r..=r, format!("{l0} y"));
                 labeled_slider(ui, &mut u.g_offset[0], -r..=r, format!("{l1} x"));
@@ -931,6 +1098,27 @@ impl Effect {
                 labeled_slider(ui, &mut u.center[1], 0.0..=1.0, "Center Y");
                 labeled_slider(ui, &mut u.radius, 0.0..=1.0, "Radius");
                 labeled_slider(ui, &mut u.strength, -1.0..=1.0, "Strength");
+            }
+            Effect::Threshold(u) => {
+                labeled_slider(ui, &mut u.cutoff, 0.0..=1.0, "Cutoff");
+            }
+            Effect::Dither(u) => {
+                // Grid resolution: drag down for chunkier, more obvious dots.
+                labeled_slider(ui, &mut u.cells, 16.0..=512.0, "Cells");
+                // Fewer levels = coarser quantization = stronger dither, which
+                // reads backwards on a slider. Expose an "Amount" that grows
+                // with the effect (amount 1 -> 8 levels/subtle, amount 6 -> 2
+                // levels/strong) and map it back to the shader's level count.
+                let mut amount = 8.0 - u.levels;
+                labeled_slider(ui, &mut amount, 1.0..=6.0, "Amount");
+                u.levels = 8.0 - amount;
+            }
+            Effect::Crt(u) => {
+                labeled_slider(ui, &mut u.count, 20.0..=800.0, "Scanlines");
+                labeled_slider(ui, &mut u.strength, 0.0..=1.0, "Strength");
+            }
+            Effect::Halftone(u) => {
+                labeled_slider(ui, &mut u.cells, 8.0..=300.0, "Cells");
             }
         }
     }

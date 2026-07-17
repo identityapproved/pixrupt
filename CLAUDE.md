@@ -27,11 +27,13 @@ v0.2 (effect abstraction + channel/color effects) is **complete**: the single-ef
 
 v0.3 (distortion & displacement) is **complete**: `w4v3` (wave), `blkdsp` (block displace), `pxl8` (pixelate), `palm0$` (palette quantize), `mrr` (mirror), `w4rp` (warp). `mrr`/`w4rp` are drag-interactive via `effects::CanvasDrag`.
 
-Effects shipped so far (14): channel/split `chrmabrr8` (chromatic), `chnl$hft` (channel shift); color/tone `1nvrt`, `d3z2luma` (grayscale), `h3u$hft` (hue rotate), `s4tr8` (saturation), `br1ghtns`, `cntrst`; distortion `w4v3`, `blkdsp`, `pxl8`, `palm0$`, `mrr`, `w4rp`.
+The v0.4 shader effects shipped early (before the effect-stack keystone), as single-pass effects under a new "halftone & dither" category: `thrsh` (threshold), `dthr` (ordered dither), `crt` (scanlines), `hlft` (halftone).
+
+Effects shipped so far (18): channel/split `chrmabrr8` (chromatic), `chnl$hft` (channel shift); color/tone `1nvrt`, `d3z2luma` (grayscale), `h3u$hft` (hue rotate), `s4tr8` (saturation), `br1ghtns`, `cntrst`; distortion `w4v3`, `blkdsp`, `pxl8`, `palm0$`, `mrr`, `w4rp`; halftone/dither `thrsh`, `dthr`, `crt`, `hlft`.
 
 The post-milestone phased plan (v0.2 → v1.0 and beyond) lives in [`ROADMAP.md`](ROADMAP.md). `PLAN.md` remains the detailed spec for the v0.1 milestone.
 
-**Next:** v0.4 — effect-chain pipeline + undo/redo (the keystone; see `ROADMAP.md`).
+**Next:** v0.4 — effect-chain pipeline + undo/redo (the keystone; see `ROADMAP.md`). Its four shader effects are already done; the stack/undo/project-file architecture remains.
 
 Dev-machine note: the build laptop (Bay Trail Atom, Void) has no usable hardware Vulkan and wgpu's GL backend is broken on its driver, so it runs on Mesa lavapipe software Vulkan (`mesa-vulkan-lavapipe`). See project memory `gpu-backend-bay-trail`.
 
