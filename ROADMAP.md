@@ -103,6 +103,9 @@ the first cluster of cheap shader effects.
     blend mode + opacity.
   - **Undo/redo** — command history over `(add | remove | reorder | param_change)`;
     snapshot uniforms only (not textures); debounce rapid slider changes.
+    - TODO: the `r3$3t` button currently clears the single active effect to
+      `None` (the app's default state). Once the stack + history land, reset
+      should clear the whole chain (and be itself undoable), not just one effect.
   - **Project file** — `.pixrupt` = versioned JSON (image path/hash + ordered
     effect list + uniforms + canvas size).
 - **Effects (cheap once the stack exists):** **`crt`** (Scanlines / CRT), **`hlft`**
