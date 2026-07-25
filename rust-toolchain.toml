@@ -1,0 +1,5 @@
+# Pin the toolchain so goldens, clippy, and fmt run against a known compiler
+# (ROADMAP.md v0.3.x). Bump deliberately, in its own commit, with tests green.
+[toolchain]
+channel = "1.96.0"
+components = ["rustfmt", "clippy"]
