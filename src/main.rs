@@ -300,6 +300,18 @@ impl Pixrupt {
     /// to `path`. The output format is chosen from `path`'s extension (png, jpg,
     /// bmp, …); the `image` crate encodes accordingly. Errors are surfaced in
     /// the UI rather than panicking.
+    /// The effect stack handed to the renderer this frame. Still a single
+    /// active effect (with the global multiplier applied); the stack UI
+    /// arrives on the next v0.4 branch — the renderer already takes a list.
+    /// `None` means an empty stack: the canvas shows the raw image.
+    fn active_stack(&self) -> Vec<Effect> {
+        if self.effect.kind() == EffectKind::None {
+            Vec::new()
+        } else {
+            vec![self.effect.scaled(self.multiplier)]
+        }
+    }
+
     fn save_image(&mut self, path: std::path::PathBuf, frame: &eframe::Frame) {
         let Some(rs) = frame.wgpu_render_state() else {
             self.error = Some("Save failed: no wgpu render state".to_string());
@@ -315,13 +327,7 @@ impl Pixrupt {
                 self.error = Some("Save failed: renderer not initialized".to_string());
                 return;
             };
-            match res.render_to_rgba(
-                &rs.device,
-                &rs.queue,
-                w,
-                h,
-                self.effect.scaled(self.multiplier),
-            ) {
+            match res.render_to_rgba(&rs.device, &rs.queue, w, h, &self.active_stack()) {
                 Ok(rgba) => rgba,
                 Err(e) => {
                     self.error = Some(format!("Save failed: {e}"));
@@ -481,7 +487,7 @@ impl eframe::App for Pixrupt {
             ui.painter().add(egui_wgpu::Callback::new_paint_callback(
                 rect,
                 EffectCallback {
-                    effect: self.effect.scaled(self.multiplier),
+                    effects: self.active_stack(),
                     upload: self.pending_upload.take(),
                 },
             ));

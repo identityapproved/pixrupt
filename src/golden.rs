@@ -190,16 +190,34 @@ fn golden_images() {
         },
     );
 
+    // Every effect alone at default params, plus one multi-effect stack case
+    // covering the ping-pong chain (chromatic feeding invert).
+    let mut cases: Vec<(String, Vec<crate::effects::Effect>)> = EffectKind::ALL
+        .iter()
+        .map(|kind| {
+            (
+                format!("{kind:?}").to_lowercase(),
+                vec![kind.default_effect()],
+            )
+        })
+        .collect();
+    cases.push((
+        "stack_chromatic_invert".into(),
+        vec![
+            EffectKind::Chromatic.default_effect(),
+            EffectKind::Invert.default_effect(),
+        ],
+    ));
+
     let mut failures = Vec::new();
-    for kind in EffectKind::ALL {
+    for (name, effects) in &cases {
         let rendered = res
-            .render_to_rgba(&device, &queue, w, h, kind.default_effect())
-            .unwrap_or_else(|e| panic!("{}: render failed: {e}", kind.label()));
-        let name = format!("{kind:?}").to_lowercase();
+            .render_to_rgba(&device, &queue, w, h, effects)
+            .unwrap_or_else(|e| panic!("{name}: render failed: {e}"));
         let path = golden_dir().join(format!("{name}.png"));
         if update {
             save_png(&path, &rendered, w, h);
-        } else if let Some(fail) = compare(&name, &rendered, &path, w, h) {
+        } else if let Some(fail) = compare(name, &rendered, &path, w, h) {
             failures.push(fail);
         }
     }

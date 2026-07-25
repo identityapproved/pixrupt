@@ -6,6 +6,15 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-25 -- renderer stack pipeline (branch `refactor/renderer-stack-pipeline`)
+
+Second v0.4 keystone branch: the renderer now renders an ordered `&[Effect]` list instead of one effect. Pass i samples the previous output (the source image for pass 0) and renders into one of two ping-pong intermediate textures at source resolution; the on-screen canvas and the export path both resample the final intermediate through the identity (`n0n3`) pipeline. Per-pass params ride a dynamically-offset uniform buffer (one 64-byte slice per entry at the device's offset alignment, `MAX_STACK` = 16), so N passes share one submit without last-write-wins clobbering. The app still drives a single active effect (`active_stack()` returns 0 or 1 entries); the stack UI is the next branch. Behavior-preserving: all 19 goldens pass unchanged (a regen reproduced byte-identical files); a new `stack_chromatic_invert` golden covers the multi-pass chain.
+
+- [ ] [`src/renderer.rs`](src/renderer.rs) -- `StackTargets` (source bind group + ping/pong views/bind groups), dynamic-offset uniform layout + per-entry `write_uniforms`, `encode_stack` pass loop, `render_to_rgba` takes `&[Effect]` and finishes with an identity resample, `EffectCallback.effect` -> `effects: Vec<Effect>` (prepare encodes stack passes; paint resamples final output), `MAX_STACK` const.
+- [ ] [`src/main.rs`](src/main.rs) -- new `active_stack()` helper (empty for `n0n3`, else one multiplier-scaled entry); callback + save call sites updated.
+- [ ] [`src/golden.rs`](src/golden.rs) -- cases become (name, stack) pairs; new `stack_chromatic_invert` case.
+- [ ] [`tests/golden/stack_chromatic_invert.png`](tests/golden/stack_chromatic_invert.png) -- new baseline (chromatic feeding invert).
+
 ## 2026-07-25 -- declarative param specs (branch `refactor/effects-param-specs`)
 
 First v0.4 keystone branch. Each effect now declares its parameters as a static `&[ParamSpec]` table (key, label, control kind, f32 slot index, scales flag, randomize-range override); the right panel, `rndm`, and the global multiplier are generic loops over the specs instead of four hand-written 19-arm match blocks. Uniform structs are untouched (still the Pod GPU layer) -- since every field is f32, a spec addresses its field by slot index via bytemuck casts. Control kinds: Slider, InvertedSlider (dither's backwards Amount), Toggle, Choice (pairing/axis/line rows), Seed (slider + reroll button; f32-backed until CPU-effect u64 seeds). Channel shift's R/G/B -> C/M/Y relabeling survives via per-spec alt labels keyed off the Choice param. Behavior-preserving: goldens green, scalable/scaled/randomize semantics identical. The `key` field is the serialization hook for the `.pixrupt` branch.
