@@ -10,12 +10,12 @@ the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
 Final v0.4 keystone branch: versioned JSON project files. The ParamSpec keys become the serialization schema -- each stack entry stores its kind slug, enable flag, and a key->f32 param map, plus an image reference (absolute path + FNV-1a 64 content hash, no hashing dep) and the global multiplier. No new buttons: the load picker now lists `.pixrupt` files (dispatches on extension), and typing a `.pixrupt` name in the save dialog writes the project instead of an image (hover texts say so). Loading restores stack + multiplier and reloads the referenced image; a missing image (with a fallback try next to the project file) or hash mismatch warns but still applies the stack; loading is a structural edit, so it is undoable. Forward compat: unknown param keys ignored, missing params keep defaults, unknown effect kinds error by name, newer schema versions refuse cleanly. First new deps since scaffold: serde + serde_json (approved).
 
-- [ ] [`Cargo.toml`](Cargo.toml) / [`Cargo.lock`](Cargo.lock) -- serde (derive) + serde_json.
-- [ ] [`src/project.rs`](src/project.rs) -- new module: schema structs, FNV-1a 64 hashing, `to_file`/`to_stack`/`save`/`load`, round-trip + unknown-handling tests.
-- [ ] [`src/effects.rs`](src/effects.rs) -- `EffectKind::slug`/`from_slug`; `fields`/`fields_mut` widened to pub(crate); `key` allow(dead_code) removed.
-- [ ] [`src/main.rs`](src/main.rs) -- `source_path` field; load/save dispatch on the `.pixrupt` extension; `save_project`/`load_project`; hover texts.
-- [ ] [`src/picker.rs`](src/picker.rs) -- `.pixrupt` added to the listed extensions.
-- [ ] [`src/golden.rs`](src/golden.rs) -- golden filenames now come from `EffectKind::slug` (same strings as before).
+- [x] [`Cargo.toml`](Cargo.toml) / [`Cargo.lock`](Cargo.lock) -- serde (derive) + serde_json.
+- [x] [`src/project.rs`](src/project.rs) -- new module: schema structs, FNV-1a 64 hashing, `to_file`/`to_stack`/`save`/`load`, round-trip + unknown-handling tests.
+- [x] [`src/effects.rs`](src/effects.rs) -- `EffectKind::slug`/`from_slug`; `fields`/`fields_mut` widened to pub(crate); `key` allow(dead_code) removed.
+- [x] [`src/main.rs`](src/main.rs) -- `source_path` field; load/save dispatch on the `.pixrupt` extension; `save_project`/`load_project`; hover texts.
+- [x] [`src/picker.rs`](src/picker.rs) -- `.pixrupt` added to the listed extensions.
+- [x] [`src/golden.rs`](src/golden.rs) -- golden filenames now come from `EffectKind::slug` (same strings as before).
 
 ## 2026-07-25 -- undo/redo (branch `feat/effects-undo-redo`)
 
