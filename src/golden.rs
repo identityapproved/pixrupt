@@ -194,12 +194,7 @@ fn golden_images() {
     // covering the ping-pong chain (chromatic feeding invert).
     let mut cases: Vec<(String, Vec<crate::effects::Effect>)> = EffectKind::ALL
         .iter()
-        .map(|kind| {
-            (
-                format!("{kind:?}").to_lowercase(),
-                vec![kind.default_effect()],
-            )
-        })
+        .map(|kind| (kind.slug(), vec![kind.default_effect()]))
         .collect();
     cases.push((
         "stack_chromatic_invert".into(),

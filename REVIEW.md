@@ -6,6 +6,17 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-25 -- .pixrupt project files (branch `feat/io-project-file`)
+
+Final v0.4 keystone branch: versioned JSON project files. The ParamSpec keys become the serialization schema -- each stack entry stores its kind slug, enable flag, and a key->f32 param map, plus an image reference (absolute path + FNV-1a 64 content hash, no hashing dep) and the global multiplier. No new buttons: the load picker now lists `.pixrupt` files (dispatches on extension), and typing a `.pixrupt` name in the save dialog writes the project instead of an image (hover texts say so). Loading restores stack + multiplier and reloads the referenced image; a missing image (with a fallback try next to the project file) or hash mismatch warns but still applies the stack; loading is a structural edit, so it is undoable. Forward compat: unknown param keys ignored, missing params keep defaults, unknown effect kinds error by name, newer schema versions refuse cleanly. First new deps since scaffold: serde + serde_json (approved).
+
+- [x] [`Cargo.toml`](Cargo.toml) / [`Cargo.lock`](Cargo.lock) -- serde (derive) + serde_json.
+- [x] [`src/project.rs`](src/project.rs) -- new module: schema structs, FNV-1a 64 hashing, `to_file`/`to_stack`/`save`/`load`, round-trip + unknown-handling tests.
+- [x] [`src/effects.rs`](src/effects.rs) -- `EffectKind::slug`/`from_slug`; `fields`/`fields_mut` widened to pub(crate); `key` allow(dead_code) removed.
+- [x] [`src/main.rs`](src/main.rs) -- `source_path` field; load/save dispatch on the `.pixrupt` extension; `save_project`/`load_project`; hover texts.
+- [x] [`src/picker.rs`](src/picker.rs) -- `.pixrupt` added to the listed extensions.
+- [x] [`src/golden.rs`](src/golden.rs) -- golden filenames now come from `EffectKind::slug` (same strings as before).
+
 ## 2026-07-25 -- undo/redo (branch `feat/effects-undo-redo`)
 
 Fourth v0.4 keystone branch: snapshot-based history over the effect stack. A snapshot is at most 16 Copy entries (~40 bytes each), so states are stored whole -- no command objects. Structural edits (add/remove/reorder/enable-toggle/clear) commit immediately as their own steps; param-only edits open a coalescing window that commits once the pointer is released, so a whole slider or canvas drag undoes as one step (no timer needed). Depth capped at 64. Undo also closes any open param window first, returning to the pre-drag state. UI: top-bar undo/redo buttons (enabled-state aware, reachable even when the stack panel is hidden), Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y shortcuts (redo matched before undo so the extra Shift can't fall through), and a "clear" button in the stack panel header -- the r3$3t successor from the ROADMAP TODO, undoable like any structural edit. Multiplier stays a view knob outside history.

@@ -17,6 +17,7 @@ mod effects;
 #[cfg(test)]
 mod golden;
 mod picker;
+mod project;
 mod renderer;
 
 use effects::{Effect, EffectKind, Rng, StackEntry};
@@ -102,6 +103,9 @@ struct Pixrupt {
     /// default location so output lands next to the source. `None` until a real
     /// image is loaded.
     source_dir: Option<std::path::PathBuf>,
+    /// Full path of the currently-loaded image, recorded in `.pixrupt`
+    /// project files. `None` for the startup placeholder.
+    source_path: Option<std::path::PathBuf>,
     /// In-app file browser (see `picker` module). Owns its own open/dir state.
     picker: FilePicker,
     /// In-app "Save image" dialog. Owns its own open/dir/filename state.
@@ -213,6 +217,7 @@ impl Pixrupt {
             error: None,
             source_ext: "png".to_string(),
             source_dir: None,
+            source_path: None,
             picker: FilePicker::new(),
             save_dialog: SaveDialog::new(),
         }
@@ -474,14 +479,14 @@ impl Pixrupt {
         ui.horizontal(|ui| {
             if ui
                 .add_sized(sq, egui::Button::new(glyph("📂")))
-                .on_hover_text("Load image")
+                .on_hover_text("Load image or .pixrupt project")
                 .clicked()
             {
                 self.picker.open();
             }
             if ui
                 .add_sized(sq, egui::Button::new(glyph("💾")))
-                .on_hover_text("Save image")
+                .on_hover_text("Save image (name it .pixrupt to save the project)")
                 .clicked()
             {
                 // Default name: pixrupt_<UTC timestamp>.<source ext>,
@@ -548,6 +553,16 @@ impl Pixrupt {
     }
 
     fn save_image(&mut self, path: std::path::PathBuf, frame: &eframe::Frame) {
+        // A `.pixrupt` name saves the project (stack + image reference), not
+        // a rendered image — one Save dialog serves both.
+        if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("pixrupt"))
+        {
+            self.save_project(&path);
+            return;
+        }
         let Some(rs) = frame.wgpu_render_state() else {
             self.error = Some("Save failed: no wgpu render state".to_string());
             return;
@@ -600,6 +615,16 @@ impl Pixrupt {
     /// on the render thread inside `prepare`. On failure the error is surfaced
     /// in the UI rather than panicking.
     fn load_image(&mut self, path: std::path::PathBuf) {
+        // A picked `.pixrupt` file is a project, not an image — one Load
+        // button serves both.
+        if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("pixrupt"))
+        {
+            self.load_project(&path);
+            return;
+        }
         match image::open(&path) {
             Ok(img) => {
                 // Normalize to RGBA8 — the texture format the shader samples.
@@ -615,6 +640,7 @@ impl Pixrupt {
                     .unwrap_or_else(|| "png".to_string());
                 // Remember the source directory as the default save location.
                 self.source_dir = path.parent().map(|p| p.to_path_buf());
+                self.source_path = Some(path);
                 self.pending_upload = Some(TextureUpload {
                     rgba: rgba.into_raw(),
                     width: w,
@@ -624,6 +650,74 @@ impl Pixrupt {
             }
             Err(e) => self.error = Some(format!("Load failed: {e}")),
         }
+    }
+
+    /// Write the current stack (+ image reference and multiplier) to `path`
+    /// as a `.pixrupt` project file.
+    fn save_project(&mut self, path: &std::path::Path) {
+        let (image_path, hash) = match &self.source_path {
+            Some(p) => (p.to_string_lossy().into_owned(), project::hash_file(p)),
+            // Startup placeholder: no source file to reference.
+            None => (String::new(), String::new()),
+        };
+        let file = project::to_file(&image_path, hash, self.multiplier, &self.stack);
+        match project::save(path, &file) {
+            Ok(()) => self.error = None,
+            Err(e) => self.error = Some(format!("Project save failed: {e}")),
+        }
+    }
+
+    /// Load a `.pixrupt` project: restore the stack + multiplier and reload
+    /// the referenced image. A missing image or hash mismatch warns but still
+    /// applies the stack (to whatever image is current). The stack swap is a
+    /// structural edit, so loading is undoable like anything else.
+    fn load_project(&mut self, path: &std::path::Path) {
+        let file = match project::load(path) {
+            Ok(f) => f,
+            Err(e) => {
+                self.error = Some(format!("Project load failed: {e}"));
+                return;
+            }
+        };
+        let stack = match project::to_stack(&file) {
+            Ok(s) => s,
+            Err(e) => {
+                self.error = Some(format!("Project load failed: {e}"));
+                return;
+            }
+        };
+
+        let mut warning = None;
+        if !file.image.path.is_empty() {
+            let mut img = std::path::PathBuf::from(&file.image.path);
+            if !img.exists() {
+                // The project may have moved with its image: try the image's
+                // file name next to the project file itself.
+                if let (Some(dir), Some(name)) = (path.parent(), img.file_name()) {
+                    img = dir.join(name);
+                }
+            }
+            if img.exists() {
+                if !file.image.hash.is_empty() && project::hash_file(&img) != file.image.hash {
+                    warning = Some("Project image has changed since save".to_string());
+                }
+                self.load_image(img);
+                if self.error.is_some() {
+                    // load_image already set a message; keep it.
+                    warning = self.error.take();
+                }
+            } else {
+                warning = Some(format!(
+                    "Project image not found: {} (stack applied to current image)",
+                    file.image.path
+                ));
+            }
+        }
+
+        self.stack = stack;
+        self.selected = 0;
+        self.multiplier = file.multiplier.clamp(1.0, 100.0);
+        self.error = warning;
     }
 }
 
@@ -801,6 +895,7 @@ mod tests {
             error: None,
             source_ext: "png".to_string(),
             source_dir: None,
+            source_path: None,
             picker: FilePicker::new(),
             save_dialog: SaveDialog::new(),
         }
