@@ -13,6 +13,7 @@
 //! frame. Custom GPU drawing is injected into that egui frame via a paint
 //! callback (see the `CentralPanel` below and `renderer.rs`).
 
+mod brush;
 mod effects;
 #[cfg(test)]
 mod golden;
@@ -20,11 +21,16 @@ mod picker;
 mod project;
 mod renderer;
 
-use effects::{EffectKind, Rng, StackEntry};
+use std::collections::{HashMap, HashSet};
+
+use brush::{mask_size, Brush, Mask};
+use effects::{labeled_slider, EffectKind, Rng, StackEntry};
 use eframe::egui;
 use eframe::egui_wgpu;
 use picker::{FilePicker, SaveDialog};
-use renderer::{EffectCallback, EffectInstance, RenderResources, TextureUpload, MAX_STACK};
+use renderer::{
+    EffectCallback, EffectInstance, MaskUpload, RenderResources, TextureUpload, MAX_STACK,
+};
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
@@ -75,6 +81,25 @@ struct Pixrupt {
     /// A param-only coalescing window is open: changes are accumulating into
     /// one pending undo step that commits when the pointer is released.
     pending: bool,
+    /// Painted masks by `StackEntry::id`. Kept app-side for the whole session
+    /// (an undone removal can resurrect its entry, mask intact); the renderer
+    /// holds its own GPU copies and prunes them independently. Outside undo
+    /// history and outside `.pixrupt` (v1), by design.
+    masks: HashMap<u64, Mask>,
+    /// Shared brush settings (radius in mask texels, hardness, flow, erase).
+    brush: Brush,
+    /// Brush mode: canvas drags paint the selected entry's mask instead of
+    /// driving its effect.
+    painting: bool,
+    /// Allocator for `StackEntry::id` (0 = unassigned).
+    next_id: u64,
+    /// Mask ids that were live (enabled entry + existing mask) last frame.
+    /// A mask returning to this set (undo resurrect, eye re-enable) is
+    /// re-dirtied so the renderer re-uploads what it may have pruned.
+    prev_mask_ids: HashSet<u64>,
+    /// Last stroke position in mask texels, for continuous painting across
+    /// frames. `None` between strokes.
+    stroke_last: Option<(f32, f32)>,
     /// Global value multiplier (1..100). Scales every enabled entry's
     /// slider-backed params just before they reach the GPU (see
     /// `Effect::scaled`), so effects can be pushed past their slider ranges
@@ -206,6 +231,12 @@ impl Pixrupt {
             baseline: Vec::new(),
             last_stack: Vec::new(),
             pending: false,
+            masks: HashMap::new(),
+            brush: Brush::default(),
+            painting: false,
+            next_id: 1,
+            prev_mask_ids: HashSet::new(),
+            stroke_last: None,
             multiplier: 1.0,
             rng: Rng::new(seed),
             image_size: [w, h],
@@ -256,7 +287,10 @@ impl Pixrupt {
                                 } else {
                                     let mut e = k.default_effect();
                                     e.randomize(&mut self.rng);
-                                    self.stack.push(StackEntry::new(e));
+                                    let mut entry = StackEntry::new(e);
+                                    entry.id = self.next_id;
+                                    self.next_id += 1;
+                                    self.stack.push(entry);
                                     self.selected = self.stack.len() - 1;
                                 }
                             } else {
@@ -331,9 +365,10 @@ impl Pixrupt {
                     // Canvas clicks/drags apply to the target entry only.
                     ui.radio_value(&mut self.selected, i, "canvas target")
                         .on_hover_text("Image clicks randomize / drags manipulate this entry");
-                    if self.stack[i].effect.draggable() && self.selected == i {
+                    if self.stack[i].effect.draggable() && self.selected == i && !self.painting {
                         ui.label("Drag on the image to move it.");
                     }
+                    self.mask_controls_ui(ui, i);
                     ui.separator();
                     self.stack[i].effect.ui(ui, &mut self.rng);
                 });
@@ -426,6 +461,109 @@ impl Pixrupt {
             self.last_stack = self.stack.clone();
             self.selected = self.selected.min(self.stack.len().saturating_sub(1));
         }
+    }
+
+    /// Per-entry mask row in the stack panel: enter/leave brush mode, and
+    /// fill / clear / remove for an existing mask. Brush settings show under
+    /// the entry while it is being painted.
+    fn mask_controls_ui(&mut self, ui: &mut egui::Ui, i: usize) {
+        let is_painting = self.painting && self.selected == i;
+        ui.horizontal(|ui| {
+            let toggle = if is_painting { "done" } else { "brush" };
+            if ui
+                .button(toggle)
+                .on_hover_text("Paint this entry's mask on the image (0 = hidden, paint it in)")
+                .clicked()
+            {
+                if is_painting {
+                    self.painting = false;
+                } else {
+                    self.selected = i;
+                    self.painting = true;
+                    self.stroke_last = None;
+                    // Entries from project files / old snapshots may not have
+                    // an id yet; masks need one. (id is invisible to the undo
+                    // comparator, so this doesn't create a history step.)
+                    if self.stack[i].id == 0 {
+                        self.stack[i].id = self.next_id;
+                        self.next_id += 1;
+                    }
+                    let id = self.stack[i].id;
+                    let (mw, mh) = mask_size(self.image_size[0], self.image_size[1]);
+                    self.masks.entry(id).or_insert_with(|| Mask::new(mw, mh));
+                }
+            }
+            let id = self.stack[i].id;
+            if self.masks.contains_key(&id) {
+                if ui
+                    .button("fill")
+                    .on_hover_text("Mask fully on (effect everywhere)")
+                    .clicked()
+                {
+                    if let Some(m) = self.masks.get_mut(&id) {
+                        m.fill(255);
+                    }
+                }
+                if ui
+                    .button("empty")
+                    .on_hover_text("Mask fully off (effect hidden, paint it back in)")
+                    .clicked()
+                {
+                    if let Some(m) = self.masks.get_mut(&id) {
+                        m.fill(0);
+                    }
+                }
+                if ui
+                    .button("off")
+                    .on_hover_text("Remove the mask (effect applies everywhere again)")
+                    .clicked()
+                {
+                    self.masks.remove(&id);
+                    if is_painting {
+                        self.painting = false;
+                    }
+                }
+            }
+        });
+        if self.painting && self.selected == i {
+            ui.label("Paint on the image; the effect shows where the mask is white.");
+            labeled_slider(ui, &mut self.brush.radius, 1.0..=256.0, "Brush radius");
+            labeled_slider(ui, &mut self.brush.hardness, 0.0..=1.0, "Hardness");
+            labeled_slider(ui, &mut self.brush.flow, 0.0..=1.0, "Flow");
+            ui.checkbox(&mut self.brush.erase, "Erase");
+        }
+    }
+
+    /// Move dirtied masks to the GPU: one [`MaskUpload`] per mask changed
+    /// since last frame. Also re-dirties masks that just returned to the live
+    /// set (undo resurrect / eye re-enable) — the renderer may have pruned
+    /// its copy while they were gone.
+    fn drain_mask_uploads(&mut self) -> Vec<MaskUpload> {
+        let live: HashSet<u64> = self
+            .stack
+            .iter()
+            .filter(|e| e.enabled && e.id != 0 && self.masks.contains_key(&e.id))
+            .map(|e| e.id)
+            .collect();
+        for id in live.difference(&self.prev_mask_ids) {
+            if let Some(m) = self.masks.get_mut(id) {
+                m.dirty = true;
+            }
+        }
+        self.prev_mask_ids = live;
+        self.masks
+            .iter_mut()
+            .filter(|(_, m)| m.dirty)
+            .map(|(id, m)| {
+                m.dirty = false;
+                MaskUpload {
+                    id: *id,
+                    r8: m.data.clone(),
+                    width: m.width,
+                    height: m.height,
+                }
+            })
+            .collect()
     }
 
     /// Apply a deferred stack operation, keeping `selected` pointing at the
@@ -541,15 +679,17 @@ impl Pixrupt {
     /// bmp, …); the `image` crate encodes accordingly. Errors are surfaced in
     /// the UI rather than panicking.
     /// The effect stack handed to the renderer this frame: enabled entries in
-    /// order, each with the global multiplier applied, capped at the
-    /// renderer's `MAX_STACK`. Empty means the canvas shows the raw image.
-    /// Masks arrive with the brush painter (next v0.5 branch) — unmasked
-    /// until then.
+    /// order, each with the global multiplier applied and its mask id (if a
+    /// mask exists), capped at the renderer's `MAX_STACK`. Empty means the
+    /// canvas shows the raw image.
     fn active_stack(&self) -> Vec<EffectInstance> {
         self.stack
             .iter()
             .filter(|e| e.enabled)
-            .map(|e| EffectInstance::unmasked(e.effect.scaled(self.multiplier)))
+            .map(|e| EffectInstance {
+                effect: e.effect.scaled(self.multiplier),
+                mask: (e.id != 0 && self.masks.contains_key(&e.id)).then_some(e.id),
+            })
             .take(MAX_STACK)
             .collect()
     }
@@ -643,6 +783,11 @@ impl Pixrupt {
                 // Remember the source directory as the default save location.
                 self.source_dir = path.parent().map(|p| p.to_path_buf());
                 self.source_path = Some(path);
+                // Masks were painted against the old image's geometry; a new
+                // source invalidates them.
+                self.masks.clear();
+                self.painting = false;
+                self.stroke_last = None;
                 self.pending_upload = Some(TextureUpload {
                     rgba: rgba.into_raw(),
                     width: w,
@@ -681,13 +826,19 @@ impl Pixrupt {
                 return;
             }
         };
-        let stack = match project::to_stack(&file) {
+        let mut stack = match project::to_stack(&file) {
             Ok(s) => s,
             Err(e) => {
                 self.error = Some(format!("Project load failed: {e}"));
                 return;
             }
         };
+        // Loaded entries need fresh ids for mask side data (masks themselves
+        // are not in the file; painting starts clean).
+        for entry in &mut stack {
+            entry.id = self.next_id;
+            self.next_id += 1;
+        }
 
         let mut warning = None;
         if !file.image.path.is_empty() {
@@ -810,36 +961,74 @@ impl eframe::App for Pixrupt {
             let rect = egui::Rect::from_center_size(outer.center(), size);
             let response = ui.interact(rect, ui.id().with("canvas"), egui::Sense::click_and_drag());
 
-            // A click (press-release without a drag) randomizes the target
-            // entry's values — a fast way to explore the parameter space.
-            if response.clicked() {
-                if let Some(entry) = self.stack.get_mut(self.selected) {
-                    entry.effect.randomize(&mut self.rng);
-                }
-            }
-
-            // Route a drag on the image to the target entry. The delta is
-            // normalized by the displayed rect so it maps to image space
-            // regardless of how the canvas is scaled/letterboxed. The effect
-            // (via `CanvasDrag`) decides what the drag means.
-            if response.dragged() && rect.width() > 0.0 && rect.height() > 0.0 {
-                let d = response.drag_delta();
-                if let Some(entry) = self.stack.get_mut(self.selected) {
-                    entry.effect.drag(d.x / rect.width(), d.y / rect.height());
-                }
-            }
-            // Grab affordance while hovering/dragging a draggable target.
-            let draggable = self
-                .stack
-                .get(self.selected)
-                .is_some_and(|e| e.effect.draggable());
-            if draggable && (response.hovered() || response.dragged()) {
-                let icon = if response.dragged() {
-                    egui::CursorIcon::Grabbing
+            // Brush mode: canvas interaction paints the selected entry's
+            // mask instead of driving its effect.
+            let paint_target = if self.painting {
+                self.stack
+                    .get(self.selected)
+                    .map(|e| e.id)
+                    .filter(|id| *id != 0 && self.masks.contains_key(id))
+            } else {
+                None
+            };
+            if let Some(mask_id) = paint_target {
+                if (response.dragged() || response.clicked())
+                    && rect.width() > 0.0
+                    && rect.height() > 0.0
+                {
+                    if let (Some(pos), Some(mask)) = (
+                        response.interact_pointer_pos(),
+                        self.masks.get_mut(&mask_id),
+                    ) {
+                        // Pointer -> uv over the displayed rect -> mask texels.
+                        let mx = (pos.x - rect.min.x) / rect.width() * mask.width as f32;
+                        let my = (pos.y - rect.min.y) / rect.height() * mask.height as f32;
+                        match self.stroke_last {
+                            Some(last) if response.dragged() => {
+                                self.brush.stroke(mask, last, (mx, my))
+                            }
+                            _ => self.brush.dab(mask, mx, my),
+                        }
+                        self.stroke_last = Some((mx, my));
+                    }
                 } else {
-                    egui::CursorIcon::Grab
-                };
-                ctx.set_cursor_icon(icon);
+                    self.stroke_last = None;
+                }
+                if response.hovered() || response.dragged() {
+                    ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+                }
+            } else {
+                // A click (press-release without a drag) randomizes the target
+                // entry's values — a fast way to explore the parameter space.
+                if response.clicked() {
+                    if let Some(entry) = self.stack.get_mut(self.selected) {
+                        entry.effect.randomize(&mut self.rng);
+                    }
+                }
+
+                // Route a drag on the image to the target entry. The delta is
+                // normalized by the displayed rect so it maps to image space
+                // regardless of how the canvas is scaled/letterboxed. The
+                // effect (via `CanvasDrag`) decides what the drag means.
+                if response.dragged() && rect.width() > 0.0 && rect.height() > 0.0 {
+                    let d = response.drag_delta();
+                    if let Some(entry) = self.stack.get_mut(self.selected) {
+                        entry.effect.drag(d.x / rect.width(), d.y / rect.height());
+                    }
+                }
+                // Grab affordance while hovering/dragging a draggable target.
+                let draggable = self
+                    .stack
+                    .get(self.selected)
+                    .is_some_and(|e| e.effect.draggable());
+                if draggable && (response.hovered() || response.dragged()) {
+                    let icon = if response.dragged() {
+                        egui::CursorIcon::Grabbing
+                    } else {
+                        egui::CursorIcon::Grab
+                    };
+                    ctx.set_cursor_icon(icon);
+                }
             }
 
             // Hand the rect to wgpu. `new_paint_callback` schedules our
@@ -851,7 +1040,7 @@ impl eframe::App for Pixrupt {
                 EffectCallback {
                     effects: self.active_stack(),
                     upload: self.pending_upload.take(),
-                    mask_uploads: Vec::new(),
+                    mask_uploads: self.drain_mask_uploads(),
                 },
             ));
         });
@@ -892,6 +1081,12 @@ mod tests {
             baseline: Vec::new(),
             last_stack: Vec::new(),
             pending: false,
+            masks: HashMap::new(),
+            brush: Brush::default(),
+            painting: false,
+            next_id: 1,
+            prev_mask_ids: HashSet::new(),
+            stroke_last: None,
             multiplier: 1.0,
             rng: Rng::new(1),
             image_size: [512, 512],
@@ -993,6 +1188,28 @@ mod tests {
         app.apply_stack_op(StackOp::Remove(1));
         assert_eq!(app.selected, 0);
         assert_eq!(app.stack.len(), 1);
+    }
+
+    /// Enabled entries with a stored mask carry their mask id to the
+    /// renderer; disabled entries are filtered; entries without a mask (or
+    /// after mask removal) render unmasked.
+    #[test]
+    fn active_stack_carries_mask_ids() {
+        let mut app = headless();
+        let mut masked = StackEntry::new(EffectKind::Invert.default_effect());
+        masked.id = 7;
+        let mut disabled = StackEntry::new(EffectKind::Pixelate.default_effect());
+        disabled.id = 8;
+        disabled.enabled = false;
+        app.stack = vec![masked, disabled];
+        app.masks.insert(7, Mask::new(4, 4));
+
+        let instances = app.active_stack();
+        assert_eq!(instances.len(), 1, "disabled entry filtered");
+        assert_eq!(instances[0].mask, Some(7));
+
+        app.masks.clear();
+        assert_eq!(app.active_stack()[0].mask, None, "no mask -> unmasked");
     }
 
     /// Structural edits become immediate single undo steps; undo restores the
