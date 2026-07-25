@@ -968,6 +968,27 @@ impl EffectKind {
     }
 }
 
+/// One entry in the effect stack: an effect instance plus per-entry state
+/// that is not a shader parameter. The stack (v0.4) renders entries in order;
+/// this is also the unit the upcoming undo history and `.pixrupt` files talk
+/// about.
+#[derive(Copy, Clone)]
+pub struct StackEntry {
+    pub effect: Effect,
+    /// Eye toggle: a disabled entry stays in the list (params intact) but is
+    /// skipped at render time.
+    pub enabled: bool,
+}
+
+impl StackEntry {
+    pub fn new(effect: Effect) -> Self {
+        Self {
+            effect,
+            enabled: true,
+        }
+    }
+}
+
 /// The active effect plus its live parameters. `Copy` so it can be handed to
 /// the paint callback by value each frame, like the old single-effect path.
 #[derive(Copy, Clone)]
