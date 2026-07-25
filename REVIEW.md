@@ -6,6 +6,14 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-25 -- release v0.4.0 (branch `chore/meta-release-v0-4`)
+
+v0.4 keystone complete: version bump, first CHANGELOG, status sync, annotated tag `v0.4.0` on the merge.
+
+- [ ] [`Cargo.toml`](Cargo.toml) / [`Cargo.lock`](Cargo.lock) -- version 0.1.0 -> 0.4.0.
+- [ ] [`CHANGELOG.md`](CHANGELOG.md) -- new; one line per tagged phase, retroactive lines for untagged 0.1-0.3.
+- [ ] [`CLAUDE.md`](CLAUDE.md) -- status: v0.4 complete (what shipped, where); next = v0.5 brush masks.
+
 ## 2026-07-25 -- .pixrupt project files (branch `feat/io-project-file`)
 
 Final v0.4 keystone branch: versioned JSON project files. The ParamSpec keys become the serialization schema -- each stack entry stores its kind slug, enable flag, and a key->f32 param map, plus an image reference (absolute path + FNV-1a 64 content hash, no hashing dep) and the global multiplier. No new buttons: the load picker now lists `.pixrupt` files (dispatches on extension), and typing a `.pixrupt` name in the save dialog writes the project instead of an image (hover texts say so). Loading restores stack + multiplier and reloads the referenced image; a missing image (with a fallback try next to the project file) or hash mismatch warns but still applies the stack; loading is a structural edit, so it is undoable. Forward compat: unknown param keys ignored, missing params keep defaults, unknown effect kinds error by name, newer schema versions refuse cleanly. First new deps since scaffold: serde + serde_json (approved).
