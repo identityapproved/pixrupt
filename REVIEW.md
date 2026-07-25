@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-25 -- declarative param specs (branch `refactor/effects-param-specs`)
+
+First v0.4 keystone branch. Each effect now declares its parameters as a static `&[ParamSpec]` table (key, label, control kind, f32 slot index, scales flag, randomize-range override); the right panel, `rndm`, and the global multiplier are generic loops over the specs instead of four hand-written 19-arm match blocks. Uniform structs are untouched (still the Pod GPU layer) -- since every field is f32, a spec addresses its field by slot index via bytemuck casts. Control kinds: Slider, InvertedSlider (dither's backwards Amount), Toggle, Choice (pairing/axis/line rows), Seed (slider + reroll button; f32-backed until CPU-effect u64 seeds). Channel shift's R/G/B -> C/M/Y relabeling survives via per-spec alt labels keyed off the Choice param. Behavior-preserving: goldens green, scalable/scaled/randomize semantics identical. The `key` field is the serialization hook for the `.pixrupt` branch.
+
+- [x] [`src/effects.rs`](src/effects.rs) -- new ParamKind/ParamSpec types + const-fn builders; per-kind spec tables; generic `ui`/`randomize`/`scaled`/`scalable`; `uniform_bytes_mut`/`fields`/`fields_mut` accessors; hand-written match blocks and `cycle_checkbox` removed; new tests `specs_match_uniform_layouts` + `randomize_stays_in_spec_ranges`.
+- [x] [`src/main.rs`](src/main.rs) -- `effect.ui(ui, &mut self.rng)` (rng feeds the seed reroll button).
+
 ## 2026-07-25 -- status: v0.3.x complete (main, governance edit)
 
 - [ ] [`CLAUDE.md`](CLAUDE.md) -- status notes the v0.3.x safety net as complete; "Next" now points at the v0.4 keystone and its release-discipline start.

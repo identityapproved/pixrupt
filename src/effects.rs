@@ -516,6 +516,152 @@ impl Default for HalftoneUniforms {
 }
 
 // ---------------------------------------------------------------------------
+// Declarative parameter specs.
+// ---------------------------------------------------------------------------
+
+/// What kind of control a parameter is, and its value encoding. Every
+/// parameter is backed by one f32 field in the effect's uniform struct.
+#[derive(Copy, Clone)]
+pub enum ParamKind {
+    /// Plain slider over `min..=max`.
+    Slider { min: f32, max: f32 },
+    /// Slider whose *displayed* value runs opposite to the stored one:
+    /// `displayed = pivot - stored`, shown over `min..=max` (display units).
+    /// Used where "more effect" means a smaller stored value (dither levels).
+    InvertedSlider { pivot: f32, min: f32, max: f32 },
+    /// Checkbox stored as 0.0 / 1.0.
+    Toggle,
+    /// One-of-N selector stored as the option index (0.0, 1.0, …).
+    Choice(&'static [&'static str]),
+    /// Hash seed in `0..=max` with a reroll button. f32-backed for now; the
+    /// roadmap's u64 seeds arrive with the CPU-effect work.
+    Seed { max: f32 },
+}
+
+/// One declared effect parameter: UI label, control kind, and which f32 slot
+/// of the uniform struct it drives. The spec tables are the single source of
+/// truth for the generated param panel, `rndm`, the global multiplier, and
+/// (v0.4) `.pixrupt` serialization — adding an effect never touches UI code.
+#[derive(Copy, Clone)]
+pub struct ParamSpec {
+    /// Stable snake_case identifier (serialization key). Unread until the
+    /// v0.4 `.pixrupt` project-file branch wires it up.
+    #[allow(dead_code)]
+    pub key: &'static str,
+    /// UI label.
+    pub label: &'static str,
+    /// Alternate label used while the effect's (first) `Choice` param is set
+    /// to a non-zero option — channel shift relabels R/G/B to C/M/Y.
+    pub alt_label: Option<&'static str>,
+    pub kind: ParamKind,
+    /// f32 offset into the uniform struct (all uniform fields are f32).
+    pub index: usize,
+    /// Whether the global multiplier scales this value (magnitudes yes;
+    /// levels, counts, locations, extents, toggles no).
+    pub scales: bool,
+    /// Randomize range override; defaults to the control's own range.
+    pub rand: Option<(f32, f32)>,
+}
+
+impl ParamSpec {
+    pub const fn slider(
+        key: &'static str,
+        label: &'static str,
+        index: usize,
+        min: f32,
+        max: f32,
+    ) -> Self {
+        Self {
+            key,
+            label,
+            alt_label: None,
+            kind: ParamKind::Slider { min, max },
+            index,
+            scales: false,
+            rand: None,
+        }
+    }
+
+    pub const fn inverted(
+        key: &'static str,
+        label: &'static str,
+        index: usize,
+        pivot: f32,
+        min: f32,
+        max: f32,
+    ) -> Self {
+        Self {
+            key,
+            label,
+            alt_label: None,
+            kind: ParamKind::InvertedSlider { pivot, min, max },
+            index,
+            scales: false,
+            rand: None,
+        }
+    }
+
+    pub const fn toggle(key: &'static str, label: &'static str, index: usize) -> Self {
+        Self {
+            key,
+            label,
+            alt_label: None,
+            kind: ParamKind::Toggle,
+            index,
+            scales: false,
+            rand: None,
+        }
+    }
+
+    pub const fn choice(
+        key: &'static str,
+        label: &'static str,
+        index: usize,
+        options: &'static [&'static str],
+    ) -> Self {
+        Self {
+            key,
+            label,
+            alt_label: None,
+            kind: ParamKind::Choice(options),
+            index,
+            scales: false,
+            rand: None,
+        }
+    }
+
+    pub const fn seed(key: &'static str, label: &'static str, index: usize, max: f32) -> Self {
+        Self {
+            key,
+            label,
+            alt_label: None,
+            kind: ParamKind::Seed { max },
+            index,
+            scales: false,
+            rand: None,
+        }
+    }
+
+    /// Mark this param as scaled by the global multiplier.
+    pub const fn scales(mut self) -> Self {
+        self.scales = true;
+        self
+    }
+
+    /// Override the randomize range (stored-value units).
+    pub const fn rand(mut self, lo: f32, hi: f32) -> Self {
+        self.rand = Some((lo, hi));
+        self
+    }
+
+    /// Set the alternate label (see [`ParamSpec::alt_label`]).
+    pub const fn alt(mut self, label: &'static str) -> Self {
+        self.alt_label = Some(label);
+        self
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Effect dispatch.
 // ---------------------------------------------------------------------------
 
@@ -711,6 +857,115 @@ impl EffectKind {
             EffectKind::Halftone => Effect::Halftone(Default::default()),
         }
     }
+
+    /// Declared parameters for this effect, in panel order. Indices are f32
+    /// offsets into the kind's uniform struct — keep them in sync with the
+    /// struct definitions above (padding fields are simply never listed).
+    /// (Named `const` tables: a `&[...]` of const-fn calls is not promoted to
+    /// `'static` on its own.)
+    pub fn specs(self) -> &'static [ParamSpec] {
+        use std::f32::consts::{PI, TAU};
+        const R: f32 = CHROMATIC_OFFSET_RANGE;
+        const CHROMATIC: &[ParamSpec] = &[
+            ParamSpec::slider("x_offset", "X offset", 0, -R, R).scales(),
+            ParamSpec::slider("y_offset", "Y offset", 1, -R, R).scales(),
+            ParamSpec::slider("strength", "Strength", 2, 0.0, 1.0).scales(),
+            ParamSpec::toggle("cycle", "Cycle edges (wrap)", 3),
+        ];
+        const CHANNEL_SHIFT: &[ParamSpec] = &[
+            ParamSpec::choice("pairing", "Pairing", 8, &["RGB", "CMY"]),
+            ParamSpec::slider("r_x", "R x", 0, -R, R)
+                .scales()
+                .alt("C x"),
+            ParamSpec::slider("r_y", "R y", 1, -R, R)
+                .scales()
+                .alt("C y"),
+            ParamSpec::slider("g_x", "G x", 2, -R, R)
+                .scales()
+                .alt("M x"),
+            ParamSpec::slider("g_y", "G y", 3, -R, R)
+                .scales()
+                .alt("M y"),
+            ParamSpec::slider("b_x", "B x", 4, -R, R)
+                .scales()
+                .alt("Y x"),
+            ParamSpec::slider("b_y", "B y", 5, -R, R)
+                .scales()
+                .alt("Y y"),
+            ParamSpec::slider("strength", "Strength", 6, 0.0, 1.0).scales(),
+            ParamSpec::toggle("cycle", "Cycle edges (wrap)", 7),
+        ];
+        const AMOUNT: &[ParamSpec] = &[ParamSpec::slider("amount", "Amount", 0, 0.0, 1.0).scales()];
+        const HUE: &[ParamSpec] = &[ParamSpec::slider("angle", "Angle (rad)", 0, -PI, PI).scales()];
+        const SATURATION: &[ParamSpec] =
+            &[ParamSpec::slider("saturation", "Saturation", 0, 0.0, 2.0).scales()];
+        const BRIGHTNESS: &[ParamSpec] =
+            &[ParamSpec::slider("brightness", "Brightness", 0, -1.0, 1.0).scales()];
+        const CONTRAST: &[ParamSpec] =
+            &[ParamSpec::slider("contrast", "Contrast", 0, 0.0, 2.0).scales()];
+        const WAVE: &[ParamSpec] = &[
+            ParamSpec::choice("axis", "Axis", 3, &["Horizontal", "Vertical"]),
+            ParamSpec::slider("amplitude", "Amplitude", 0, 0.0, 0.2).scales(),
+            ParamSpec::slider("frequency", "Frequency", 1, 0.0, 100.0).scales(),
+            ParamSpec::slider("phase", "Phase", 2, 0.0, TAU).scales(),
+        ];
+        const BLOCK_DISPLACE: &[ParamSpec] = &[
+            ParamSpec::slider("blocks", "Blocks", 0, 2.0, 128.0).scales(),
+            ParamSpec::slider("displacement", "Displacement", 1, 0.0, 0.2).scales(),
+            ParamSpec::seed("seed", "Seed", 2, 100.0).scales(),
+        ];
+        const PIXELATE: &[ParamSpec] =
+            &[ParamSpec::slider("cells", "Cells", 0, 4.0, 512.0).scales()];
+        const PALETTE: &[ParamSpec] = &[
+            ParamSpec::slider("cells", "Cells", 0, 1.0, 256.0).scales(),
+            ParamSpec::slider("levels", "Levels", 1, 2.0, 32.0),
+        ];
+        const MIRROR: &[ParamSpec] = &[
+            ParamSpec::choice("line", "Line", 0, &["Vertical", "Horizontal"]),
+            ParamSpec::slider("position", "Position", 1, 0.0, 1.0),
+        ];
+        const WARP: &[ParamSpec] = &[
+            ParamSpec::slider("center_x", "Center X", 0, 0.0, 1.0),
+            ParamSpec::slider("center_y", "Center Y", 1, 0.0, 1.0),
+            ParamSpec::slider("radius", "Radius", 2, 0.0, 1.0).rand(0.05, 1.0),
+            ParamSpec::slider("strength", "Strength", 3, -1.0, 1.0).scales(),
+        ];
+        const THRESHOLD: &[ParamSpec] =
+            &[ParamSpec::slider("cutoff", "Cutoff", 0, 0.0, 1.0).rand(0.1, 0.9)];
+        // Fewer levels = stronger dither, which reads backwards on a slider;
+        // display `amount = 8 - levels` instead.
+        const DITHER: &[ParamSpec] = &[
+            ParamSpec::slider("cells", "Cells", 0, 16.0, 512.0).rand(32.0, 256.0),
+            ParamSpec::inverted("amount", "Amount", 1, 8.0, 1.0, 6.0),
+        ];
+        const CRT: &[ParamSpec] = &[
+            ParamSpec::slider("scanlines", "Scanlines", 0, 20.0, 800.0).rand(60.0, 600.0),
+            ParamSpec::slider("strength", "Strength", 1, 0.0, 1.0).scales(),
+        ];
+        const HALFTONE: &[ParamSpec] = &[ParamSpec::slider("cells", "Cells", 0, 8.0, 300.0)
+            .rand(16.0, 200.0)
+            .scales()];
+        match self {
+            EffectKind::None => &[],
+            EffectKind::Chromatic => CHROMATIC,
+            EffectKind::ChannelShift => CHANNEL_SHIFT,
+            EffectKind::Invert | EffectKind::Grayscale => AMOUNT,
+            EffectKind::HueRotate => HUE,
+            EffectKind::Saturation => SATURATION,
+            EffectKind::Brightness => BRIGHTNESS,
+            EffectKind::Contrast => CONTRAST,
+            EffectKind::Wave => WAVE,
+            EffectKind::BlockDisplace => BLOCK_DISPLACE,
+            EffectKind::Pixelate => PIXELATE,
+            EffectKind::Palette => PALETTE,
+            EffectKind::Mirror => MIRROR,
+            EffectKind::Warp => WARP,
+            EffectKind::Threshold => THRESHOLD,
+            EffectKind::Dither => DITHER,
+            EffectKind::Crt => CRT,
+            EffectKind::Halftone => HALFTONE,
+        }
+    }
 }
 
 /// The active effect plus its live parameters. `Copy` so it can be handed to
@@ -797,184 +1052,94 @@ impl Effect {
         }
     }
 
-    /// Return a copy with every slider-backed magnitude multiplied by `m`,
-    /// leaving toggle fields (axis / cycle / mode) and padding untouched. The
-    /// app applies this just before handing uniforms to the GPU, so the sliders
-    /// keep showing their base values while the effect runs `m`× stronger and
-    /// can exceed the normal slider range.
-    pub fn scaled(self, m: f32) -> Effect {
+    /// The active variant's uniform bytes, mutably (for the generic param
+    /// engine below).
+    fn uniform_bytes_mut(&mut self) -> &mut [u8] {
         match self {
-            // No parameters to scale.
-            Effect::None(u) => Effect::None(u),
-            Effect::Chromatic(mut u) => {
-                u.offset[0] *= m;
-                u.offset[1] *= m;
-                u.strength *= m;
-                Effect::Chromatic(u)
-            }
-            Effect::ChannelShift(mut u) => {
-                u.r_offset[0] *= m;
-                u.r_offset[1] *= m;
-                u.g_offset[0] *= m;
-                u.g_offset[1] *= m;
-                u.b_offset[0] *= m;
-                u.b_offset[1] *= m;
-                u.strength *= m;
-                Effect::ChannelShift(u)
-            }
-            Effect::Invert(mut u) => {
-                u.amount *= m;
-                Effect::Invert(u)
-            }
-            Effect::Grayscale(mut u) => {
-                u.amount *= m;
-                Effect::Grayscale(u)
-            }
-            Effect::HueRotate(mut u) => {
-                u.angle *= m;
-                Effect::HueRotate(u)
-            }
-            Effect::Saturation(mut u) => {
-                u.sat *= m;
-                Effect::Saturation(u)
-            }
-            Effect::Brightness(mut u) => {
-                u.brightness *= m;
-                Effect::Brightness(u)
-            }
-            Effect::Contrast(mut u) => {
-                u.contrast *= m;
-                Effect::Contrast(u)
-            }
-            Effect::Wave(mut u) => {
-                u.amplitude *= m;
-                u.freq *= m;
-                u.phase *= m;
-                Effect::Wave(u)
-            }
-            Effect::BlockDisplace(mut u) => {
-                u.blocks *= m;
-                u.displacement *= m;
-                u.seed *= m;
-                Effect::BlockDisplace(u)
-            }
-            Effect::Pixelate(mut u) => {
-                u.cells *= m;
-                Effect::Pixelate(u)
-            }
-            Effect::Palette(mut u) => {
-                // Scale the mosaic resolution; leave `levels` (a count) intact.
-                u.cells *= m;
-                Effect::Palette(u)
-            }
-            // Mirror has no magnitude to scale: `position` is a location and
-            // `axis` a flag, so the multiplier is a no-op.
-            Effect::Mirror(u) => Effect::Mirror(u),
-            Effect::Warp(mut u) => {
-                // Scale the warp magnitude only. `radius` is a spatial extent
-                // (like pixelate cells / mirror position) and `center` a
-                // location — scaling `radius` too would just blanket the whole
-                // image at high multipliers instead of warping harder.
-                u.strength *= m;
-                Effect::Warp(u)
-            }
-            // Threshold `cutoff` is a luma level, not a magnitude: no-op.
-            Effect::Threshold(u) => Effect::Threshold(u),
-            // Dither `levels` is a count: no-op.
-            Effect::Dither(u) => Effect::Dither(u),
-            Effect::Crt(mut u) => {
-                // Scale the band depth; leave `count` (a frequency) intact.
-                u.strength *= m;
-                Effect::Crt(u)
-            }
-            Effect::Halftone(mut u) => {
-                u.cells *= m;
-                Effect::Halftone(u)
-            }
+            Effect::None(u) => bytemuck::bytes_of_mut(u),
+            Effect::Chromatic(u) => bytemuck::bytes_of_mut(u),
+            Effect::ChannelShift(u) => bytemuck::bytes_of_mut(u),
+            Effect::Invert(u) => bytemuck::bytes_of_mut(u),
+            Effect::Grayscale(u) => bytemuck::bytes_of_mut(u),
+            Effect::HueRotate(u) => bytemuck::bytes_of_mut(u),
+            Effect::Saturation(u) => bytemuck::bytes_of_mut(u),
+            Effect::Brightness(u) => bytemuck::bytes_of_mut(u),
+            Effect::Contrast(u) => bytemuck::bytes_of_mut(u),
+            Effect::Wave(u) => bytemuck::bytes_of_mut(u),
+            Effect::BlockDisplace(u) => bytemuck::bytes_of_mut(u),
+            Effect::Pixelate(u) => bytemuck::bytes_of_mut(u),
+            Effect::Palette(u) => bytemuck::bytes_of_mut(u),
+            Effect::Mirror(u) => bytemuck::bytes_of_mut(u),
+            Effect::Warp(u) => bytemuck::bytes_of_mut(u),
+            Effect::Threshold(u) => bytemuck::bytes_of_mut(u),
+            Effect::Dither(u) => bytemuck::bytes_of_mut(u),
+            Effect::Crt(u) => bytemuck::bytes_of_mut(u),
+            Effect::Halftone(u) => bytemuck::bytes_of_mut(u),
         }
     }
 
-    /// Whether [`scaled`](Effect::scaled) actually changes anything for this
-    /// effect — i.e. it has a slider-backed *magnitude*, not just level/count/
-    /// location params. Drives whether the UI shows the global multiplier: for
-    /// effects with nothing to scale (threshold cutoff, dither levels, mirror
-    /// position) the multiplier is a no-op, so the panel hides it.
-    pub fn scalable(&self) -> bool {
-        !matches!(
-            self,
-            Effect::None(_) | Effect::Threshold(_) | Effect::Dither(_) | Effect::Mirror(_)
-        )
+    /// The uniform struct viewed as f32 slots — every uniform field is f32,
+    /// so a [`ParamSpec::index`] addresses one slot directly.
+    fn fields(&self) -> &[f32] {
+        bytemuck::cast_slice(self.uniform_bytes())
     }
 
-    /// Randomize the current effect's parameters in place (keeps the active
-    /// kind). Each slider-backed value is drawn uniformly from its UI range and
-    /// each toggle is flipped at random. Drives both the "rndm" button and a
-    /// click on the canvas.
+    fn fields_mut(&mut self) -> &mut [f32] {
+        bytemuck::cast_slice_mut(self.uniform_bytes_mut())
+    }
+
+    /// Return a copy with every `scales`-flagged parameter multiplied by `m`
+    /// (see [`ParamSpec::scales`]), leaving toggles/choices/levels/locations
+    /// and padding untouched. The app applies this just before handing
+    /// uniforms to the GPU, so the sliders keep showing their base values
+    /// while the effect runs `m`× stronger and can exceed the slider range.
+    pub fn scaled(self, m: f32) -> Effect {
+        let mut e = self;
+        let specs = e.kind().specs();
+        let fields = e.fields_mut();
+        for spec in specs {
+            if spec.scales {
+                fields[spec.index] *= m;
+            }
+        }
+        e
+    }
+
+    /// Whether [`scaled`](Effect::scaled) actually changes anything for this
+    /// effect — i.e. some declared param carries the `scales` flag. Drives
+    /// whether the UI shows the global multiplier.
+    pub fn scalable(&self) -> bool {
+        self.kind().specs().iter().any(|s| s.scales)
+    }
+
+    /// Randomize the parameters in place (keeps the active kind): each
+    /// declared param is drawn uniformly from its randomize range (the
+    /// control range unless [`ParamSpec::rand`] overrides it); toggles flip
+    /// and choices pick a random option. Drives the "rndm" button and a click
+    /// on the canvas.
     pub fn randomize(&mut self, rng: &mut Rng) {
-        use std::f32::consts::PI;
-        let r = CHROMATIC_OFFSET_RANGE;
-        match self {
-            // Nothing to randomize.
-            Effect::None(_) => {}
-            Effect::Chromatic(u) => {
-                u.offset[0] = rng.range(-r, r);
-                u.offset[1] = rng.range(-r, r);
-                u.strength = rng.range(0.0, 1.0);
-                u.cycle = rng.flag();
-            }
-            Effect::ChannelShift(u) => {
-                u.r_offset[0] = rng.range(-r, r);
-                u.r_offset[1] = rng.range(-r, r);
-                u.g_offset[0] = rng.range(-r, r);
-                u.g_offset[1] = rng.range(-r, r);
-                u.b_offset[0] = rng.range(-r, r);
-                u.b_offset[1] = rng.range(-r, r);
-                u.strength = rng.range(0.0, 1.0);
-                u.cycle = rng.flag();
-                u.mode = rng.flag();
-            }
-            Effect::Invert(u) => u.amount = rng.range(0.0, 1.0),
-            Effect::Grayscale(u) => u.amount = rng.range(0.0, 1.0),
-            Effect::HueRotate(u) => u.angle = rng.range(-PI, PI),
-            Effect::Saturation(u) => u.sat = rng.range(0.0, 2.0),
-            Effect::Brightness(u) => u.brightness = rng.range(-1.0, 1.0),
-            Effect::Contrast(u) => u.contrast = rng.range(0.0, 2.0),
-            Effect::Wave(u) => {
-                u.amplitude = rng.range(0.0, 0.2);
-                u.freq = rng.range(0.0, 100.0);
-                u.phase = rng.range(0.0, 2.0 * PI);
-                u.axis = rng.flag();
-            }
-            Effect::BlockDisplace(u) => {
-                u.blocks = rng.range(2.0, 128.0);
-                u.displacement = rng.range(0.0, 0.2);
-                u.seed = rng.range(0.0, 100.0);
-            }
-            Effect::Pixelate(u) => u.cells = rng.range(4.0, 512.0),
-            Effect::Palette(u) => {
-                u.cells = rng.range(1.0, 256.0);
-                u.levels = rng.range(2.0, 32.0);
-            }
-            Effect::Mirror(u) => {
-                u.position = rng.range(0.0, 1.0);
-                u.axis = rng.flag();
-            }
-            Effect::Threshold(u) => u.cutoff = rng.range(0.1, 0.9),
-            Effect::Dither(u) => {
-                u.cells = rng.range(32.0, 256.0);
-                u.levels = rng.range(2.0, 7.0);
-            }
-            Effect::Crt(u) => {
-                u.count = rng.range(60.0, 600.0);
-                u.strength = rng.range(0.0, 1.0);
-            }
-            Effect::Halftone(u) => u.cells = rng.range(16.0, 200.0),
-            Effect::Warp(u) => {
-                u.center[0] = rng.range(0.0, 1.0);
-                u.center[1] = rng.range(0.0, 1.0);
-                u.radius = rng.range(0.05, 1.0);
-                u.strength = rng.range(-1.0, 1.0);
-            }
+        let specs = self.kind().specs();
+        let fields = self.fields_mut();
+        for spec in specs {
+            fields[spec.index] = match spec.kind {
+                ParamKind::Slider { min, max } => {
+                    let (lo, hi) = spec.rand.unwrap_or((min, max));
+                    rng.range(lo, hi)
+                }
+                ParamKind::InvertedSlider { pivot, min, max } => {
+                    // Display range mapped back to stored units.
+                    let (lo, hi) = spec.rand.unwrap_or((pivot - max, pivot - min));
+                    rng.range(lo, hi)
+                }
+                ParamKind::Toggle => rng.flag(),
+                ParamKind::Choice(options) => (rng.range(0.0, options.len() as f32))
+                    .floor()
+                    .min(options.len() as f32 - 1.0),
+                ParamKind::Seed { max } => {
+                    let (lo, hi) = spec.rand.unwrap_or((0.0, max));
+                    rng.range(lo, hi)
+                }
+            };
         }
     }
 
@@ -999,123 +1164,55 @@ impl Effect {
         )
     }
 
-    /// Draw the active effect's parameter controls into the side panel.
-    pub fn ui(&mut self, ui: &mut egui::Ui) {
-        let r = CHROMATIC_OFFSET_RANGE;
-        match self {
-            Effect::None(_) => {
-                ui.label("No effect — pick one above.");
-            }
-            Effect::Chromatic(u) => {
-                labeled_slider(ui, &mut u.offset[0], -r..=r, "X offset");
-                labeled_slider(ui, &mut u.offset[1], -r..=r, "Y offset");
-                labeled_slider(ui, &mut u.strength, 0.0..=1.0, "Strength");
-                cycle_checkbox(ui, &mut u.cycle);
-            }
-            Effect::ChannelShift(u) => {
-                // Channel-pairing mode. RGB shifts the three primaries; CMY
-                // shifts the secondaries, so the slider labels follow suit.
-                let mut cmy = u.mode >= 0.5;
-                ui.horizontal(|ui| {
-                    ui.label("Pairing");
-                    ui.selectable_value(&mut cmy, false, "RGB");
-                    ui.selectable_value(&mut cmy, true, "CMY");
-                });
-                u.mode = if cmy { 1.0 } else { 0.0 };
-                let (l0, l1, l2) = if cmy {
-                    ("C", "M", "Y")
-                } else {
-                    ("R", "G", "B")
-                };
-                labeled_slider(ui, &mut u.r_offset[0], -r..=r, format!("{l0} x"));
-                labeled_slider(ui, &mut u.r_offset[1], -r..=r, format!("{l0} y"));
-                labeled_slider(ui, &mut u.g_offset[0], -r..=r, format!("{l1} x"));
-                labeled_slider(ui, &mut u.g_offset[1], -r..=r, format!("{l1} y"));
-                labeled_slider(ui, &mut u.b_offset[0], -r..=r, format!("{l2} x"));
-                labeled_slider(ui, &mut u.b_offset[1], -r..=r, format!("{l2} y"));
-                labeled_slider(ui, &mut u.strength, 0.0..=1.0, "Strength");
-                cycle_checkbox(ui, &mut u.cycle);
-            }
-            Effect::Invert(u) => {
-                labeled_slider(ui, &mut u.amount, 0.0..=1.0, "Amount");
-            }
-            Effect::Grayscale(u) => {
-                labeled_slider(ui, &mut u.amount, 0.0..=1.0, "Amount");
-            }
-            Effect::HueRotate(u) => {
-                use std::f32::consts::PI;
-                labeled_slider(ui, &mut u.angle, -PI..=PI, "Angle (rad)");
-            }
-            Effect::Saturation(u) => {
-                labeled_slider(ui, &mut u.sat, 0.0..=2.0, "Saturation");
-            }
-            Effect::Brightness(u) => {
-                labeled_slider(ui, &mut u.brightness, -1.0..=1.0, "Brightness");
-            }
-            Effect::Contrast(u) => {
-                labeled_slider(ui, &mut u.contrast, 0.0..=2.0, "Contrast");
-            }
-            Effect::Wave(u) => {
-                let mut vertical = u.axis >= 0.5;
-                ui.horizontal(|ui| {
-                    ui.label("Axis");
-                    ui.selectable_value(&mut vertical, false, "Horizontal");
-                    ui.selectable_value(&mut vertical, true, "Vertical");
-                });
-                u.axis = if vertical { 1.0 } else { 0.0 };
-                labeled_slider(ui, &mut u.amplitude, 0.0..=0.2, "Amplitude");
-                labeled_slider(ui, &mut u.freq, 0.0..=100.0, "Frequency");
-                use std::f32::consts::PI;
-                labeled_slider(ui, &mut u.phase, 0.0..=2.0 * PI, "Phase");
-            }
-            Effect::BlockDisplace(u) => {
-                labeled_slider(ui, &mut u.blocks, 2.0..=128.0, "Blocks");
-                labeled_slider(ui, &mut u.displacement, 0.0..=0.2, "Displacement");
-                labeled_slider(ui, &mut u.seed, 0.0..=100.0, "Seed");
-            }
-            Effect::Pixelate(u) => {
-                labeled_slider(ui, &mut u.cells, 4.0..=512.0, "Cells");
-            }
-            Effect::Palette(u) => {
-                labeled_slider(ui, &mut u.cells, 1.0..=256.0, "Cells");
-                labeled_slider(ui, &mut u.levels, 2.0..=32.0, "Levels");
-            }
-            Effect::Mirror(u) => {
-                let mut horizontal = u.axis >= 0.5;
-                ui.horizontal(|ui| {
-                    ui.label("Line");
-                    ui.selectable_value(&mut horizontal, false, "Vertical");
-                    ui.selectable_value(&mut horizontal, true, "Horizontal");
-                });
-                u.axis = if horizontal { 1.0 } else { 0.0 };
-                labeled_slider(ui, &mut u.position, 0.0..=1.0, "Position");
-            }
-            Effect::Warp(u) => {
-                labeled_slider(ui, &mut u.center[0], 0.0..=1.0, "Center X");
-                labeled_slider(ui, &mut u.center[1], 0.0..=1.0, "Center Y");
-                labeled_slider(ui, &mut u.radius, 0.0..=1.0, "Radius");
-                labeled_slider(ui, &mut u.strength, -1.0..=1.0, "Strength");
-            }
-            Effect::Threshold(u) => {
-                labeled_slider(ui, &mut u.cutoff, 0.0..=1.0, "Cutoff");
-            }
-            Effect::Dither(u) => {
-                // Grid resolution: drag down for chunkier, more obvious dots.
-                labeled_slider(ui, &mut u.cells, 16.0..=512.0, "Cells");
-                // Fewer levels = coarser quantization = stronger dither, which
-                // reads backwards on a slider. Expose an "Amount" that grows
-                // with the effect (amount 1 -> 8 levels/subtle, amount 6 -> 2
-                // levels/strong) and map it back to the shader's level count.
-                let mut amount = 8.0 - u.levels;
-                labeled_slider(ui, &mut amount, 1.0..=6.0, "Amount");
-                u.levels = 8.0 - amount;
-            }
-            Effect::Crt(u) => {
-                labeled_slider(ui, &mut u.count, 20.0..=800.0, "Scanlines");
-                labeled_slider(ui, &mut u.strength, 0.0..=1.0, "Strength");
-            }
-            Effect::Halftone(u) => {
-                labeled_slider(ui, &mut u.cells, 8.0..=300.0, "Cells");
+    /// Draw the parameter controls into the side panel, generated from the
+    /// kind's [`ParamSpec`] table. `rng` feeds the per-seed reroll button.
+    pub fn ui(&mut self, ui: &mut egui::Ui, rng: &mut Rng) {
+        let specs = self.kind().specs();
+        // Alternate labels apply while the (first) choice param sits on a
+        // non-zero option — channel shift's R/G/B -> C/M/Y relabeling.
+        let alt = specs
+            .iter()
+            .find(|s| matches!(s.kind, ParamKind::Choice(_)))
+            .map(|s| self.fields()[s.index] >= 0.5)
+            .unwrap_or(false);
+        let fields = self.fields_mut();
+        for spec in specs {
+            let label = if alt {
+                spec.alt_label.unwrap_or(spec.label)
+            } else {
+                spec.label
+            };
+            match spec.kind {
+                ParamKind::Slider { min, max } => {
+                    labeled_slider(ui, &mut fields[spec.index], min..=max, label);
+                }
+                ParamKind::InvertedSlider { pivot, min, max } => {
+                    let mut shown = pivot - fields[spec.index];
+                    labeled_slider(ui, &mut shown, min..=max, label);
+                    fields[spec.index] = pivot - shown;
+                }
+                ParamKind::Toggle => {
+                    let mut on = fields[spec.index] >= 0.5;
+                    if ui.checkbox(&mut on, label).changed() {
+                        fields[spec.index] = if on { 1.0 } else { 0.0 };
+                    }
+                }
+                ParamKind::Choice(options) => {
+                    let mut sel = (fields[spec.index].round() as usize).min(options.len() - 1);
+                    ui.horizontal(|ui| {
+                        ui.label(label);
+                        for (i, option) in options.iter().enumerate() {
+                            ui.selectable_value(&mut sel, i, *option);
+                        }
+                    });
+                    fields[spec.index] = sel as f32;
+                }
+                ParamKind::Seed { max } => {
+                    labeled_slider(ui, &mut fields[spec.index], 0.0..=max, label);
+                    if ui.button("reroll seed").clicked() {
+                        fields[spec.index] = rng.range(0.0, max);
+                    }
+                }
             }
         }
     }
@@ -1139,11 +1236,76 @@ fn labeled_slider(
     ui.add(egui::Slider::new(value, range));
 }
 
-/// Shared "Cycle edges (wrap)" checkbox for the offset-based effects. The flag
-/// lives in the uniform as f32 (1.0 wrap / 0.0 clamp); mirror it through a bool.
-fn cycle_checkbox(ui: &mut egui::Ui, cycle: &mut f32) {
-    let mut on = *cycle >= 0.5;
-    if ui.checkbox(&mut on, "Cycle edges (wrap)").changed() {
-        *cycle = if on { 1.0 } else { 0.0 };
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every spec index must land inside its kind's uniform struct, hit no
+    /// padding-only tail slot twice, and use a unique key — the spec tables
+    /// and the `#[repr(C)]` structs are maintained by hand and can drift.
+    #[test]
+    fn specs_match_uniform_layouts() {
+        for kind in EffectKind::ALL {
+            let mut effect = kind.default_effect();
+            let slots = effect.fields_mut().len();
+            let specs = kind.specs();
+            let mut seen_indices = Vec::new();
+            let mut seen_keys = Vec::new();
+            for spec in specs {
+                assert!(
+                    spec.index < slots,
+                    "{}: param `{}` indexes slot {} but the uniform has {slots}",
+                    kind.label(),
+                    spec.key,
+                    spec.index,
+                );
+                assert!(
+                    !seen_indices.contains(&spec.index),
+                    "{}: two params share slot {}",
+                    kind.label(),
+                    spec.index,
+                );
+                assert!(
+                    !seen_keys.contains(&spec.key),
+                    "{}: duplicate param key `{}`",
+                    kind.label(),
+                    spec.key,
+                );
+                seen_indices.push(spec.index);
+                seen_keys.push(spec.key);
+            }
+        }
+    }
+
+    /// Randomize must keep every param inside its declared randomize range
+    /// (and therefore inside the uniform's sane envelope).
+    #[test]
+    fn randomize_stays_in_spec_ranges() {
+        let mut rng = Rng::new(0xDECAF);
+        for kind in EffectKind::ALL {
+            let mut effect = kind.default_effect();
+            for _ in 0..8 {
+                effect.randomize(&mut rng);
+                let fields: Vec<f32> = effect.fields_mut().to_vec();
+                for spec in kind.specs() {
+                    let v = fields[spec.index];
+                    let (lo, hi) = match spec.kind {
+                        ParamKind::Slider { min, max } => spec.rand.unwrap_or((min, max)),
+                        ParamKind::InvertedSlider { pivot, min, max } => {
+                            spec.rand.unwrap_or((pivot - max, pivot - min))
+                        }
+                        ParamKind::Toggle => (0.0, 1.0),
+                        ParamKind::Choice(options) => (0.0, options.len() as f32 - 1.0),
+                        ParamKind::Seed { max } => spec.rand.unwrap_or((0.0, max)),
+                    };
+                    assert!(
+                        v >= lo && v <= hi,
+                        "{}: `{}` randomized to {v}, outside {lo}..={hi}",
+                        kind.label(),
+                        spec.key,
+                    );
+                }
+            }
+        }
     }
 }
