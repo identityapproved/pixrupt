@@ -10,7 +10,7 @@ the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
 Second half of the v0.3.x safety net: pin the compiler so goldens, clippy, and fmt always run against a known toolchain. Pinned to 1.96.0 (the current stable on the dev machine) with rustfmt + clippy components. Bumps are deliberate, own-commit acts. Build, tests (4/4 incl. goldens), clippy, fmt all verified under the pin.
 
-- [ ] [`rust-toolchain.toml`](rust-toolchain.toml) -- new; channel 1.96.0, components rustfmt + clippy.
+- [x] [`rust-toolchain.toml`](rust-toolchain.toml) -- new; channel 1.96.0, components rustfmt + clippy.
 
 ## 2026-07-25 — golden-image harness (branch `test/effects-golden-harness`)
 
