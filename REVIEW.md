@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-25 — merge external plan into roadmap (branch `docs/meta-roadmap-merge`)
+
+Fold the useful parts of an externally written plan (files.zip: pixrupt-plan.md + throwie-footprint.md) into `ROADMAP.md`, treating the current GPU-first codebase as source of truth. Adopted: golden-image regression harness + toolchain pin as a pre-v0.4 safety net; declarative param specs (generated UI, seed as first-class param kind) folded into the v0.4 keystone; release discipline (0.x tags + one-line CHANGELOG); seeded-reproducibility design principle; new effects folded into existing phases — grain `gr41n` + motion blur `m0blur` into v0.6, print & texture pack (`3r0d3` erosion, `$k3tch` sketch, `hlft` upgrades, `c4m0` camo generator w/ "new canvas" source, `d$trss` distress, chrome/gold/steel `lut` ramps) into v0.8. Dropped as already-covered or contradicting the codebase: CPU-first effect model, preview-downscale pipeline, one-screen UX phase, squash-merge workflow.
+
+- [ ] [`ROADMAP.md`](ROADMAP.md) — new "Release discipline" section, seeded-reproducibility principle, v0.3.x golden-harness phase, v0.4 param-spec architecture + shipped-early note, v0.6/v0.8 effect additions, updated current-state (18 effects) and dependency graph.
+- [ ] [`CLAUDE.md`](CLAUDE.md) — "Next" now points at the v0.3.x golden harness before the v0.4 keystone, and the keystone gains the param-spec refactor.
+
 ## 2026-07-17 — hide dead multiplier (branch `feat/effects-expand`)
 
 The global Multiplier is a no-op for effects whose only params are levels/counts/locations (dither `levels`, threshold `cutoff`, mirror `position`) — `scaled()` leaves them untouched — so it read as broken. Add `Effect::scalable()` and only show the Multiplier when the active effect actually has a magnitude to scale.
