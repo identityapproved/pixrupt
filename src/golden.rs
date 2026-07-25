@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Golden-image regression harness (v0.3.x safety net, see ROADMAP.md).
+//!
+//! Renders every effect at default params over a committed fixture image,
+//! reads the pixels back off the GPU, and compares them against baseline PNGs
+//! in `tests/golden/`. A refactor (like the v0.4 stack) that changes any
+//! effect's output turns the harness red instead of relying on eyeballs.
+//!
+//! `UPDATE_GOLDEN=1 cargo test golden` regenerates the baselines (and the
+//! fixture, if missing). A regen must be a deliberate, reviewed act — diff the
+//! PNGs before committing.
+//!
+//! Lives in `src/` as a test-only module (not `tests/golden.rs`) because the
+//! crate is a binary without a lib target; a unit-test module reaches the
+//! renderer directly. GPU output is compared with a small per-channel
+//! tolerance, not byte-exact, so driver/backend float variance (lavapipe vs
+//! hardware Vulkan) doesn't flake.
+
+use std::path::{Path, PathBuf};
+
+use eframe::wgpu;
+
+use crate::effects::EffectKind;
+use crate::renderer::{RenderResources, TextureUpload, SAVE_FORMAT};
+
+/// Max tolerated per-channel difference before a pixel counts as bad.
+const CHANNEL_TOLERANCE: u8 = 2;
+/// Fraction of bad pixels tolerated per image. Step edges (threshold, dither
+/// cells, halftone dot rims) can flip a full pixel on a sub-ulp float
+/// difference between drivers; a real regression moves far more than this.
+const BAD_PIXEL_FRACTION: f64 = 0.002;
+
+const FIXTURE_SIZE: u32 = 256;
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn fixture_path() -> PathBuf {
+    repo_root().join("tests/fixtures/input.png")
+}
+
+fn golden_dir() -> PathBuf {
+    repo_root().join("tests/golden")
+}
+
+/// Deterministic fixture: hue-ish two-axis gradient, a dark disc, a light
+/// ring, checker tiles, and a hash-noise band — enough luma range, color
+/// variety, and hard edges to exercise every effect family. Only used to
+/// (re)create `tests/fixtures/input.png`; the committed PNG is the contract.
+fn fixture_rgba(w: u32, h: u32) -> Vec<u8> {
+    let mut buf = Vec::with_capacity((w * h * 4) as usize);
+    let (cx, cy) = (w as i64 / 2, h as i64 / 2);
+    for y in 0..h {
+        for x in 0..w {
+            let mut r = (x * 255 / w.max(1)) as u8;
+            let mut g = (y * 255 / h.max(1)) as u8;
+            let mut b = (((x + y) * 255) / (w + h).max(1)) as u8;
+
+            // Dark disc and light ring around the centre.
+            let (dx, dy) = (x as i64 - cx, y as i64 - cy);
+            let d2 = dx * dx + dy * dy;
+            let disc = (w as i64 / 5) * (w as i64 / 5);
+            let ring = (w as i64 / 3) * (w as i64 / 3);
+            if d2 < disc {
+                r /= 4;
+                g /= 4;
+                b /= 4;
+            } else if d2 < ring && d2 > ring - ring / 4 {
+                r = r.saturating_add(120);
+                g = g.saturating_add(120);
+                b = b.saturating_add(120);
+            }
+
+            // Checker tiles in the top-left quarter.
+            if x < w / 2 && y < h / 2 && ((x / 16 + y / 16) % 2 == 0) {
+                b = 255 - b;
+            }
+
+            // Hash-noise band along the bottom eighth.
+            if y > h - h / 8 {
+                let mut n = (x as u64)
+                    .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    .wrapping_add((y as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9));
+                n ^= n >> 31;
+                r = (n & 0xFF) as u8;
+                g = ((n >> 8) & 0xFF) as u8;
+                b = ((n >> 16) & 0xFF) as u8;
+            }
+
+            buf.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    buf
+}
+
+/// Headless device: any available adapter (lavapipe on the dev laptop).
+fn gpu() -> (wgpu::Device, wgpu::Queue) {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::from_env_or_default());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::LowPower,
+        force_fallback_adapter: false,
+        compatible_surface: None,
+    }))
+    .expect("no wgpu adapter available (needs a Vulkan driver, e.g. lavapipe)");
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default(), None))
+        .expect("wgpu device request failed")
+}
+
+fn save_png(path: &Path, rgba: &[u8], w: u32, h: u32) {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).expect("create dir");
+    }
+    image::RgbaImage::from_raw(w, h, rgba.to_vec())
+        .expect("buffer size mismatch")
+        .save(path)
+        .unwrap_or_else(|e| panic!("saving {} failed: {e}", path.display()));
+}
+
+/// Compare a rendered image against its golden. `None` = pass, `Some` = a
+/// human-readable failure line.
+fn compare(name: &str, rendered: &[u8], golden_path: &Path, w: u32, h: u32) -> Option<String> {
+    let golden = match image::open(golden_path) {
+        Ok(img) => img.to_rgba8(),
+        Err(e) => return Some(format!("{name}: golden missing/unreadable ({e})")),
+    };
+    if golden.dimensions() != (w, h) {
+        return Some(format!(
+            "{name}: golden is {:?}, rendered is {:?}",
+            golden.dimensions(),
+            (w, h)
+        ));
+    }
+    let gbytes = golden.as_raw();
+    let mut bad = 0u64;
+    let mut max_diff = 0u8;
+    for (px, gpx) in rendered.chunks_exact(4).zip(gbytes.chunks_exact(4)) {
+        let mut pixel_bad = false;
+        for (a, b) in px.iter().zip(gpx) {
+            let diff = a.abs_diff(*b);
+            max_diff = max_diff.max(diff);
+            pixel_bad |= diff > CHANNEL_TOLERANCE;
+        }
+        bad += pixel_bad as u64;
+    }
+    let frac = bad as f64 / (w as u64 * h as u64) as f64;
+    if frac > BAD_PIXEL_FRACTION {
+        Some(format!(
+            "{name}: {bad} pixels ({:.3}%) differ by more than {CHANNEL_TOLERANCE} \
+             (max channel diff {max_diff}) — if intentional, regen with \
+             UPDATE_GOLDEN=1 cargo test golden",
+            frac * 100.0
+        ))
+    } else {
+        None
+    }
+}
+
+/// Render every effect at default params over the fixture and diff against
+/// the committed goldens (or rewrite them under `UPDATE_GOLDEN=1`).
+#[test]
+fn golden_images() {
+    let update = std::env::var_os("UPDATE_GOLDEN").is_some_and(|v| v != "0");
+
+    let fix = fixture_path();
+    if !fix.exists() {
+        assert!(
+            update,
+            "fixture {} missing — generate it with UPDATE_GOLDEN=1 cargo test golden",
+            fix.display()
+        );
+        let rgba = fixture_rgba(FIXTURE_SIZE, FIXTURE_SIZE);
+        save_png(&fix, &rgba, FIXTURE_SIZE, FIXTURE_SIZE);
+    }
+    let img = image::open(&fix)
+        .unwrap_or_else(|e| panic!("loading fixture {} failed: {e}", fix.display()))
+        .to_rgba8();
+    let (w, h) = img.dimensions();
+
+    let (device, queue) = gpu();
+    let mut res = RenderResources::new(&device, SAVE_FORMAT);
+    res.upload_texture(
+        &device,
+        &queue,
+        &TextureUpload {
+            rgba: img.into_raw(),
+            width: w,
+            height: h,
+        },
+    );
+
+    let mut failures = Vec::new();
+    for kind in EffectKind::ALL {
+        let rendered = res
+            .render_to_rgba(&device, &queue, w, h, kind.default_effect())
+            .unwrap_or_else(|e| panic!("{}: render failed: {e}", kind.label()));
+        let name = format!("{kind:?}").to_lowercase();
+        let path = golden_dir().join(format!("{name}.png"));
+        if update {
+            save_png(&path, &rendered, w, h);
+        } else if let Some(fail) = compare(&name, &rendered, &path, w, h) {
+            failures.push(fail);
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "golden mismatches:\n{}",
+        failures.join("\n")
+    );
+}

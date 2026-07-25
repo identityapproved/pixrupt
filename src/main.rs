@@ -14,6 +14,8 @@
 //! callback (see the `CentralPanel` below and `renderer.rs`).
 
 mod effects;
+#[cfg(test)]
+mod golden;
 mod picker;
 mod renderer;
 

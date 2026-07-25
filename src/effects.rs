@@ -522,7 +522,7 @@ impl Default for HalftoneUniforms {
 /// Tag identifying each effect, independent of its parameters. Drives the
 /// dropdown, the per-kind pipeline lookup in the renderer, and shader
 /// selection. `label` is the styled UI id; `subtitle` is the plain name.
-#[derive(Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum EffectKind {
     None,
     Chromatic,
@@ -902,10 +902,7 @@ impl Effect {
     pub fn scalable(&self) -> bool {
         !matches!(
             self,
-            Effect::None(_)
-                | Effect::Threshold(_)
-                | Effect::Dither(_)
-                | Effect::Mirror(_)
+            Effect::None(_) | Effect::Threshold(_) | Effect::Dither(_) | Effect::Mirror(_)
         )
     }
 

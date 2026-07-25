@@ -6,6 +6,17 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-25 — golden-image harness (branch `test/effects-golden-harness`)
+
+The v0.3.x pre-keystone safety net from `ROADMAP.md`: render every effect at default params over a committed 256×256 fixture, read pixels back off the GPU, compare against baseline PNGs with a small tolerance (per-channel diff ≤ 2, ≤ 0.2% bad pixels — step-edge effects can flip whole pixels on driver float variance). `UPDATE_GOLDEN=1 cargo test golden` regenerates. Lives as a test-only `src/golden.rs` module (crate is a binary without a lib target, so `tests/golden.rs` can't import the renderer); `tests/` holds only the fixture and baselines. Baselines generated on lavapipe.
+
+- [x] [`src/golden.rs`](src/golden.rs) — new test-only module: deterministic fixture generator, headless wgpu device, render→readback→compare loop, `UPDATE_GOLDEN` regen path.
+- [x] [`src/main.rs`](src/main.rs) — register `#[cfg(test)] mod golden`.
+- [x] [`src/renderer.rs`](src/renderer.rs) — `upload_texture` widened to `pub(crate)` so the harness can feed the fixture directly.
+- [x] [`src/effects.rs`](src/effects.rs) — `EffectKind` derives `Debug` (golden filenames); pre-existing rustfmt drift in `scalable()` folded in.
+- [x] [`tests/fixtures/input.png`](tests/fixtures/input.png) — committed fixture: gradients + disc + ring + checker + noise band.
+- [x] `tests/golden/*.png` — 19 baseline images, one per effect (incl. `none` passthrough).
+
 ## 2026-07-25 — merge external plan into roadmap (branch `docs/meta-roadmap-merge`)
 
 Fold the useful parts of an externally written plan (files.zip: pixrupt-plan.md + throwie-footprint.md) into `ROADMAP.md`, treating the current GPU-first codebase as source of truth. Adopted: golden-image regression harness + toolchain pin as a pre-v0.4 safety net; declarative param specs (generated UI, seed as first-class param kind) folded into the v0.4 keystone; release discipline (0.x tags + one-line CHANGELOG); seeded-reproducibility design principle; new effects folded into existing phases — grain `gr41n` + motion blur `m0blur` into v0.6, print & texture pack (`3r0d3` erosion, `$k3tch` sketch, `hlft` upgrades, `c4m0` camo generator w/ "new canvas" source, `d$trss` distress, chrome/gold/steel `lut` ramps) into v0.8. Dropped as already-covered or contradicting the codebase: CPU-first effect model, preview-downscale pipeline, one-screen UX phase, squash-merge workflow.
