@@ -213,9 +213,10 @@ impl Pixrupt {
         }
         ui.label("Click the image to randomize.");
         ui.separator();
-        // Per-effect controls. Sliders mutate the effect in place; the new
-        // values reach the GPU through the paint callback this same frame.
-        self.effect.ui(ui);
+        // Per-effect controls, generated from the kind's ParamSpec table.
+        // Sliders mutate the effect in place; the new values reach the GPU
+        // through the paint callback this same frame.
+        self.effect.ui(ui, &mut self.rng);
         ui.separator();
         // Global value multiplier (1..100). Scales the slider-backed params on
         // their way to the GPU (sliders keep their base values), so an effect
