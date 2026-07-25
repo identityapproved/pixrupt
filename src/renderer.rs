@@ -15,6 +15,43 @@ pub struct TextureUpload {
     pub height: u32,
 }
 
+/// One stack entry as the renderer sees it: the effect plus (optionally) the
+/// id of a painted mask. Masked entries render in two passes — the effect
+/// into a scratch texture, then a compose (`mask_mix.wgsl`) that blends it
+/// back over the input by the mask — so effect shaders stay mask-free.
+#[derive(Clone)]
+pub struct EffectInstance {
+    pub effect: Effect,
+    pub mask: Option<u64>,
+}
+
+impl EffectInstance {
+    pub fn unmasked(effect: Effect) -> Self {
+        Self { effect, mask: None }
+    }
+}
+
+/// CPU-side painted mask (R8, one byte per texel) awaiting GPU upload,
+/// queued whenever a brush stroke dirties the mask.
+pub struct MaskUpload {
+    pub id: u64,
+    pub r8: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The mask compose shader (not an [`EffectKind`]; validated in tests).
+const MASK_MIX_SRC: &str = include_str!("../shaders/mask_mix.wgsl");
+
+/// Which texture currently feeds a stack pass — picks both the effect pass's
+/// input bind group and the matching compose bind group.
+#[derive(Copy, Clone)]
+enum StageInput {
+    Source,
+    Ping,
+    Pong,
+}
+
 /// Size of one effect's uniform slice. Sized to the largest uniform struct
 /// (channel shift, 36 bytes) rounded up to a vec4 boundary. Each stack entry
 /// writes its own bytes into its slice; the shader reads only its struct's
@@ -37,20 +74,36 @@ struct EffectPipeline {
 /// at source resolution that the effect stack bounces between. Rebuilt on
 /// every image upload.
 struct StackTargets {
-    /// Samples the uploaded source image (input to pass 0).
+    /// View + bind group over the uploaded source image (input to pass 0).
+    source_view: wgpu::TextureView,
     source_bg: wgpu::BindGroup,
-    /// Render-target views for the intermediates.
+    /// Render-target views for the ping-pong intermediates.
     ping_view: wgpu::TextureView,
     pong_view: wgpu::TextureView,
     /// Sample the intermediates (input to pass i+1 / the final resample).
     ping_bg: wgpu::BindGroup,
     pong_bg: wgpu::BindGroup,
+    /// Scratch target for a masked entry's effect pass; the compose pass
+    /// then blends it back over the entry's input into the real output.
+    tmp_view: wgpu::TextureView,
     width: u32,
     height: u32,
 }
 
 impl StackTargets {
-    /// Render-target view for pass `i` (even passes land in ping, odd in pong).
+    /// Which texture feeds pass `i` (the source for pass 0, then the
+    /// previous pass's output — even passes land in ping, odd in pong).
+    fn input_of(&self, i: usize) -> StageInput {
+        if i == 0 {
+            StageInput::Source
+        } else if (i - 1).is_multiple_of(2) {
+            StageInput::Ping
+        } else {
+            StageInput::Pong
+        }
+    }
+
+    /// Render-target view for pass `i`.
     fn out_view(&self, i: usize) -> &wgpu::TextureView {
         if i.is_multiple_of(2) {
             &self.ping_view
@@ -59,12 +112,21 @@ impl StackTargets {
         }
     }
 
-    /// Bind group sampling pass `i`'s output.
-    fn out_bg(&self, i: usize) -> &wgpu::BindGroup {
-        if i.is_multiple_of(2) {
-            &self.ping_bg
-        } else {
-            &self.pong_bg
+    /// Bind group sampling `input`.
+    fn input_bg(&self, input: StageInput) -> &wgpu::BindGroup {
+        match input {
+            StageInput::Source => &self.source_bg,
+            StageInput::Ping => &self.ping_bg,
+            StageInput::Pong => &self.pong_bg,
+        }
+    }
+
+    /// View sampling `input` (for compose bind groups).
+    fn input_view(&self, input: StageInput) -> &wgpu::TextureView {
+        match input {
+            StageInput::Source => &self.source_view,
+            StageInput::Ping => &self.ping_view,
+            StageInput::Pong => &self.pong_view,
         }
     }
 
@@ -73,9 +135,18 @@ impl StackTargets {
     fn final_bg(&self, len: usize) -> &wgpu::BindGroup {
         match len {
             0 => &self.source_bg,
-            n => self.out_bg(n - 1),
+            n => self.input_bg(self.input_of(n)),
         }
     }
+}
+
+/// A painted mask resident on the GPU: its view plus one compose bind group
+/// per possible entry input (source / ping / pong). Bind groups are rebuilt
+/// whenever the image targets rebuild.
+struct MaskRes {
+    view: wgpu::TextureView,
+    /// Indexed by [`StageInput`] as usize; `None` until targets exist.
+    compose_bgs: Option<[wgpu::BindGroup; 3]>,
 }
 
 /// GPU resources built once and stashed in egui's callback type-map.
@@ -90,6 +161,10 @@ pub struct RenderResources {
     /// One pipeline pair per effect, keyed by kind.
     pipelines: HashMap<EffectKind, EffectPipeline>,
     bind_group_layout: wgpu::BindGroupLayout,
+    /// The mask compose pass (prev + effected + mask -> mix). Renders only
+    /// into intermediates, so a single SAVE_FORMAT pipeline suffices.
+    compose_layout: wgpu::BindGroupLayout,
+    compose_pipeline: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
     /// One `UNIFORM_BUFFER_SIZE` slice per stack entry, at `uniform_stride`
     /// spacing (dynamic-offset alignment).
@@ -97,6 +172,8 @@ pub struct RenderResources {
     uniform_stride: u32,
     /// Rebuilt whenever a new image is uploaded.
     targets: Option<StackTargets>,
+    /// Painted masks by stack-entry id, uploaded from the brush painter.
+    masks: HashMap<u64, MaskRes>,
 }
 
 /// Texture format used for the intermediates and offscreen export rendering.
@@ -216,6 +293,50 @@ impl RenderResources {
             );
         }
 
+        // Compose pass: three sampled textures + the shared sampler, no
+        // uniforms. Its own layout/pipeline, separate from the effect one.
+        let tex_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let compose_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("pixrupt.compose_layout"),
+            entries: &[
+                tex_entry(0), // prev
+                tex_entry(1), // effected
+                tex_entry(2), // mask
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let compose_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("pixrupt.compose_pipeline_layout"),
+                bind_group_layouts: &[&compose_layout],
+                push_constant_ranges: &[],
+            });
+        let compose_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("pixrupt.mask_mix"),
+            source: wgpu::ShaderSource::Wgsl(MASK_MIX_SRC.into()),
+        });
+        let compose_pipeline = build_pipeline(
+            device,
+            &compose_pipeline_layout,
+            &compose_shader,
+            SAVE_FORMAT,
+            "pixrupt.compose_pipeline",
+        );
+
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("pixrupt.sampler"),
             // Repeat so effect offsets that push past the image edge wrap around
@@ -244,11 +365,103 @@ impl RenderResources {
         Self {
             pipelines,
             bind_group_layout,
+            compose_layout,
+            compose_pipeline,
             sampler,
             uniform_buffer,
             uniform_stride,
             targets: None,
+            masks: HashMap::new(),
         }
+    }
+
+    /// Compose bind groups for one mask: one per possible entry input.
+    /// `None` until the image targets exist (nothing to compose over yet).
+    fn make_compose_bgs(
+        &self,
+        device: &wgpu::Device,
+        mask_view: &wgpu::TextureView,
+    ) -> Option<[wgpu::BindGroup; 3]> {
+        let targets = self.targets.as_ref()?;
+        let make = |input: StageInput| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("pixrupt.compose_bind_group"),
+                layout: &self.compose_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(targets.input_view(input)),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&targets.tmp_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(mask_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
+            })
+        };
+        Some([
+            make(StageInput::Source),
+            make(StageInput::Ping),
+            make(StageInput::Pong),
+        ])
+    }
+
+    /// Upload (or replace) a painted mask texture and build its compose bind
+    /// groups. `pub(crate)` so the golden harness can inject masks directly.
+    pub(crate) fn upload_mask(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        up: &MaskUpload,
+    ) {
+        let size = wgpu::Extent3d {
+            width: up.width,
+            height: up.height,
+            depth_or_array_layers: 1,
+        };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pixrupt.mask"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &up.r8,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(up.width),
+                rows_per_image: Some(up.height),
+            },
+            size,
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let compose_bgs = self.make_compose_bgs(device, &view);
+        self.masks.insert(up.id, MaskRes { view, compose_bgs });
+    }
+
+    /// Drop masks whose entries no longer exist (or no longer reference
+    /// them), so removed stack entries don't leak GPU textures.
+    fn prune_masks(&mut self, live: &[EffectInstance]) {
+        self.masks
+            .retain(|id, _| live.iter().any(|inst| inst.mask == Some(*id)));
     }
 
     /// Bind group over the shared uniform buffer + sampler and one texture
@@ -281,49 +494,98 @@ impl RenderResources {
 
     /// Write each stack entry's uniforms into its aligned slice. Distinct
     /// offsets, so one submit serves every pass.
-    fn write_uniforms(&self, queue: &wgpu::Queue, effects: &[Effect]) {
-        for (i, effect) in effects.iter().enumerate().take(MAX_STACK) {
+    fn write_uniforms(&self, queue: &wgpu::Queue, instances: &[EffectInstance]) {
+        for (i, inst) in instances.iter().enumerate().take(MAX_STACK) {
             queue.write_buffer(
                 &self.uniform_buffer,
                 i as u64 * self.uniform_stride as u64,
-                effect.uniform_bytes(),
+                inst.effect.uniform_bytes(),
             );
         }
     }
 
-    /// Encode the intermediate stack passes: effect `i` samples the previous
-    /// output (the source for `i == 0`) and renders into ping/pong alternately
-    /// at source resolution. The final output is `targets.final_bg(n)`.
-    fn encode_stack(&self, encoder: &mut wgpu::CommandEncoder, effects: &[Effect]) {
+    /// Encode one fullscreen-triangle pass.
+    #[allow(clippy::too_many_arguments)]
+    fn encode_pass(
+        encoder: &mut wgpu::CommandEncoder,
+        label: &str,
+        target: &wgpu::TextureView,
+        pipeline: &wgpu::RenderPipeline,
+        bind_group: &wgpu::BindGroup,
+        offsets: &[u32],
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some(label),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, bind_group, offsets);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// Encode the intermediate stack passes: entry `i` samples the previous
+    /// output (the source for `i == 0`) and renders into ping/pong
+    /// alternately at source resolution. A masked entry takes two passes —
+    /// effect into the scratch texture, then the compose blend into the real
+    /// output — so the ping-pong parity is the same either way. The final
+    /// output is `targets.final_bg(n)`.
+    fn encode_stack(&self, encoder: &mut wgpu::CommandEncoder, instances: &[EffectInstance]) {
         let Some(targets) = &self.targets else {
             return;
         };
-        for (i, effect) in effects.iter().enumerate().take(MAX_STACK) {
-            let Some(pipeline) = self.pipelines.get(&effect.kind()) else {
+        for (i, inst) in instances.iter().enumerate().take(MAX_STACK) {
+            let Some(pipeline) = self.pipelines.get(&inst.effect.kind()) else {
                 continue;
             };
-            let input_bg = if i == 0 {
-                &targets.source_bg
-            } else {
-                targets.out_bg(i - 1)
-            };
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("pixrupt.stack_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: targets.out_view(i),
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            pass.set_pipeline(&pipeline.offscreen);
-            pass.set_bind_group(0, input_bg, &[i as u32 * self.uniform_stride]);
-            pass.draw(0..3, 0..1);
+            let input = targets.input_of(i);
+            let offset = i as u32 * self.uniform_stride;
+            // A mask id only masks if its texture (and bind groups) exist;
+            // otherwise the entry renders unmasked rather than vanishing.
+            let compose_bg = inst
+                .mask
+                .and_then(|id| self.masks.get(&id))
+                .and_then(|m| m.compose_bgs.as_ref())
+                .map(|bgs| &bgs[input as usize]);
+            match compose_bg {
+                Some(compose_bg) => {
+                    Self::encode_pass(
+                        encoder,
+                        "pixrupt.stack_effect_pass",
+                        &targets.tmp_view,
+                        &pipeline.offscreen,
+                        targets.input_bg(input),
+                        &[offset],
+                    );
+                    Self::encode_pass(
+                        encoder,
+                        "pixrupt.stack_compose_pass",
+                        targets.out_view(i),
+                        &self.compose_pipeline,
+                        compose_bg,
+                        &[],
+                    );
+                }
+                None => {
+                    Self::encode_pass(
+                        encoder,
+                        "pixrupt.stack_pass",
+                        targets.out_view(i),
+                        &pipeline.offscreen,
+                        targets.input_bg(input),
+                        &[offset],
+                    );
+                }
+            }
         }
     }
 
@@ -338,7 +600,7 @@ impl RenderResources {
         queue: &wgpu::Queue,
         width: u32,
         height: u32,
-        effects: &[Effect],
+        instances: &[EffectInstance],
     ) -> Result<Vec<u8>, String> {
         let targets = self.targets.as_ref().ok_or("no image loaded to save")?;
         if (targets.width, targets.height) != (width, height) {
@@ -350,7 +612,7 @@ impl RenderResources {
             .ok_or("identity pipeline missing")?
             .offscreen;
 
-        self.write_uniforms(queue, effects);
+        self.write_uniforms(queue, instances);
 
         let size = wgpu::Extent3d {
             width,
@@ -384,7 +646,7 @@ impl RenderResources {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("pixrupt.save"),
         });
-        self.encode_stack(&mut encoder, effects);
+        self.encode_stack(&mut encoder, instances);
         {
             // Final identity pass: resample the stack output (or the raw
             // source for an empty stack) into the readback target. Identity
@@ -404,7 +666,7 @@ impl RenderResources {
                 occlusion_query_set: None,
             });
             pass.set_pipeline(identity);
-            pass.set_bind_group(0, targets.final_bg(effects.len().min(MAX_STACK)), &[0]);
+            pass.set_bind_group(0, targets.final_bg(instances.len().min(MAX_STACK)), &[0]);
             pass.draw(0..3, 0..1);
         }
         encoder.copy_texture_to_buffer(
@@ -490,8 +752,8 @@ impl RenderResources {
         );
         let source_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 
-        // Ping-pong intermediates at source resolution: rendered into by one
-        // pass, sampled by the next.
+        // Ping-pong intermediates + the masked-entry scratch, all at source
+        // resolution: rendered into by one pass, sampled by the next.
         let intermediate = |label| {
             let tex = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -508,25 +770,45 @@ impl RenderResources {
         };
         let ping_view = intermediate("pixrupt.ping");
         let pong_view = intermediate("pixrupt.pong");
+        let tmp_view = intermediate("pixrupt.tmp");
 
         self.targets = Some(StackTargets {
             source_bg: self.make_bind_group(device, &source_view),
             ping_bg: self.make_bind_group(device, &ping_view),
             pong_bg: self.make_bind_group(device, &pong_view),
+            source_view,
             ping_view,
             pong_view,
+            tmp_view,
             width: up.width,
             height: up.height,
         });
+
+        // Existing masks reference the old intermediates in their compose
+        // bind groups — rebuild them against the new targets.
+        let ids: Vec<u64> = self.masks.keys().copied().collect();
+        for id in ids {
+            let view = &self.masks[&id].view;
+            // (borrow dance: make_compose_bgs needs &self while the map entry
+            // is live, so clone the view handle first — it's refcounted.)
+            let view = view.clone();
+            let bgs = self.make_compose_bgs(device, &view);
+            if let Some(mask) = self.masks.get_mut(&id) {
+                mask.compose_bgs = bgs;
+            }
+        }
     }
 }
 
 /// Per-frame paint callback: writes the stack's uniforms, optionally
-/// (re)uploads the image, encodes the intermediate stack passes, then paints
-/// the final output into the egui canvas via the identity pipeline.
+/// (re)uploads the image and any dirty masks, encodes the intermediate stack
+/// passes, then paints the final output into the egui canvas via the
+/// identity pipeline.
 pub struct EffectCallback {
-    pub effects: Vec<Effect>,
+    pub effects: Vec<EffectInstance>,
     pub upload: Option<TextureUpload>,
+    /// Masks dirtied by brush strokes since the last frame.
+    pub mask_uploads: Vec<MaskUpload>,
 }
 
 impl egui_wgpu::CallbackTrait for EffectCallback {
@@ -542,6 +824,10 @@ impl egui_wgpu::CallbackTrait for EffectCallback {
         if let Some(up) = &self.upload {
             res.upload_texture(device, queue, up);
         }
+        for up in &self.mask_uploads {
+            res.upload_mask(device, queue, up);
+        }
+        res.prune_masks(&self.effects);
         res.write_uniforms(queue, &self.effects);
         res.encode_stack(encoder, &self.effects);
         Vec::new()
@@ -600,12 +886,16 @@ mod tests {
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::all(),
         );
-        for kind in EffectKind::ALL {
-            let module = naga::front::wgsl::parse_str(kind.shader_source())
-                .unwrap_or_else(|e| panic!("{} failed to parse: {e}", kind.label()));
+        let sources = EffectKind::ALL
+            .iter()
+            .map(|k| (k.label(), k.shader_source()))
+            .chain([("mask_mix", MASK_MIX_SRC)]);
+        for (name, source) in sources {
+            let module = naga::front::wgsl::parse_str(source)
+                .unwrap_or_else(|e| panic!("{name} failed to parse: {e}"));
             validator
                 .validate(&module)
-                .unwrap_or_else(|e| panic!("{} failed validation: {e}", kind.label()));
+                .unwrap_or_else(|e| panic!("{name} failed validation: {e}"));
         }
     }
 }

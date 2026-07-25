@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use eframe::wgpu;
 
 use crate::effects::EffectKind;
-use crate::renderer::{RenderResources, TextureUpload, SAVE_FORMAT};
+use crate::renderer::{EffectInstance, MaskUpload, RenderResources, TextureUpload, SAVE_FORMAT};
 
 /// Max tolerated per-channel difference before a pixel counts as bad.
 const CHANNEL_TOLERANCE: u8 = 2;
@@ -190,18 +190,54 @@ fn golden_images() {
         },
     );
 
-    // Every effect alone at default params, plus one multi-effect stack case
-    // covering the ping-pong chain (chromatic feeding invert).
-    let mut cases: Vec<(String, Vec<crate::effects::Effect>)> = EffectKind::ALL
+    // A synthetic mask for the compose-path case: left half clear (0), right
+    // half solid (255), so the masked effect must appear on exactly one side.
+    let mask_side = 64u32;
+    let mask: Vec<u8> = (0..mask_side * mask_side)
+        .map(|i| {
+            if i % mask_side < mask_side / 2 {
+                0
+            } else {
+                255
+            }
+        })
+        .collect();
+    res.upload_mask(
+        &device,
+        &queue,
+        &MaskUpload {
+            id: 1,
+            r8: mask,
+            width: mask_side,
+            height: mask_side,
+        },
+    );
+
+    // Every effect alone at default params, one multi-effect stack case
+    // covering the ping-pong chain (chromatic feeding invert), and one
+    // masked case covering the compose path (invert through the half mask).
+    let mut cases: Vec<(String, Vec<EffectInstance>)> = EffectKind::ALL
         .iter()
-        .map(|kind| (kind.slug(), vec![kind.default_effect()]))
+        .map(|kind| {
+            (
+                kind.slug(),
+                vec![EffectInstance::unmasked(kind.default_effect())],
+            )
+        })
         .collect();
     cases.push((
         "stack_chromatic_invert".into(),
         vec![
-            EffectKind::Chromatic.default_effect(),
-            EffectKind::Invert.default_effect(),
+            EffectInstance::unmasked(EffectKind::Chromatic.default_effect()),
+            EffectInstance::unmasked(EffectKind::Invert.default_effect()),
         ],
+    ));
+    cases.push((
+        "masked_invert".into(),
+        vec![EffectInstance {
+            effect: EffectKind::Invert.default_effect(),
+            mask: Some(1),
+        }],
     ));
 
     let mut failures = Vec::new();

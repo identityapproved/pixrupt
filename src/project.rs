@@ -127,6 +127,9 @@ pub fn to_stack(file: &ProjectFile) -> Result<Vec<StackEntry>, String> {
             Ok(StackEntry {
                 effect,
                 enabled: dto.enabled,
+                // Masks are not serialized (v1 schema); the app assigns fresh
+                // ids after load.
+                id: 0,
             })
         })
         .collect()

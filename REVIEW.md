@@ -6,6 +6,18 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-25 -- renderer mask compose (branch `refactor/renderer-mask-compose`)
+
+First v0.5 branch: mask plumbing in the renderer. Masking is a generic compose pass (`out = mix(prev, effected, mask)`, `shaders/mask_mix.wgsl`) rather than per-shader mask code -- every effect, present and future, is maskable without touching its WGSL. A masked entry renders in two passes: effect into a new third scratch intermediate (`tmp`), then the compose blend into the normal ping/pong output, so chain parity is unchanged. Masks are R8 textures keyed by a new stable `StackEntry.id` (survives reorders; side data stays out of the Copy struct), cached renderer-side with three prebuilt compose bind groups (source/ping/pong inputs), rebuilt on image upload, pruned when entries drop their ids. The stack API moves from `Vec<Effect>` to `EffectInstance { effect, mask: Option<u64> }`; the app passes unmasked instances until the brush branch. All 21 existing goldens pass unchanged; new `masked_invert` golden (half-mask -> invert on exactly one side) covers the compose path; `mask_mix.wgsl` joined shader validation.
+
+- [ ] [`shaders/mask_mix.wgsl`](shaders/mask_mix.wgsl) -- new compose shader (prev + effected + mask -> mix).
+- [ ] [`src/renderer.rs`](src/renderer.rs) -- `EffectInstance`/`MaskUpload` types, compose layout+pipeline, `StackTargets` gains source/tmp views + input helpers, `MaskRes` cache with `upload_mask`/`prune_masks`/bind-group rebuild, `encode_stack` two-pass masked path, `encode_pass` helper, callback gains `mask_uploads`.
+- [ ] [`src/effects.rs`](src/effects.rs) -- `StackEntry.id` (stable identity for side data; allow(dead_code) until the brush branch).
+- [ ] [`src/main.rs`](src/main.rs) -- `active_stack()` returns unmasked `EffectInstance`s; callback passes empty `mask_uploads`.
+- [ ] [`src/project.rs`](src/project.rs) -- loaded entries get `id: 0` (masks not serialized in schema v1).
+- [ ] [`src/golden.rs`](src/golden.rs) -- cases carry instances; synthetic half-mask + `masked_invert` case.
+- [ ] [`tests/golden/masked_invert.png`](tests/golden/masked_invert.png) -- new baseline (left half source, right half inverted).
+
 ## 2026-07-25 -- release v0.4.0 (branch `chore/meta-release-v0-4`)
 
 v0.4 keystone complete: version bump, first CHANGELOG, status sync, annotated tag `v0.4.0` on the merge.

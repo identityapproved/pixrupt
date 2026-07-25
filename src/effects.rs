@@ -988,6 +988,12 @@ pub struct StackEntry {
     /// Eye toggle: a disabled entry stays in the list (params intact) but is
     /// skipped at render time.
     pub enabled: bool,
+    /// Stable identity that survives reorders — keys per-entry side data that
+    /// lives outside this Copy struct (the painted mask). `0` = unassigned
+    /// (entries that never got side data); the app allocates real ids.
+    /// Unread until the brush-painting branch wires masks to entries.
+    #[allow(dead_code)]
+    pub id: u64,
 }
 
 impl StackEntry {
@@ -995,6 +1001,7 @@ impl StackEntry {
         Self {
             effect,
             enabled: true,
+            id: 0,
         }
     }
 }
