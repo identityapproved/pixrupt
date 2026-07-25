@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-25 -- undo/redo (branch `feat/effects-undo-redo`)
+
+Fourth v0.4 keystone branch: snapshot-based history over the effect stack. A snapshot is at most 16 Copy entries (~40 bytes each), so states are stored whole -- no command objects. Structural edits (add/remove/reorder/enable-toggle/clear) commit immediately as their own steps; param-only edits open a coalescing window that commits once the pointer is released, so a whole slider or canvas drag undoes as one step (no timer needed). Depth capped at 64. Undo also closes any open param window first, returning to the pre-drag state. UI: top-bar undo/redo buttons (enabled-state aware, reachable even when the stack panel is hidden), Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y shortcuts (redo matched before undo so the extra Shift can't fall through), and a "clear" button in the stack panel header -- the r3$3t successor from the ROADMAP TODO, undoable like any structural edit. Multiplier stays a view knob outside history.
+
+- [x] [`src/main.rs`](src/main.rs) -- history fields (undo/redo/baseline/last_stack/pending), `stacks_eq`/`stacks_differ_structurally` helpers, `history_tick` (end-of-frame change detector), `undo`/`redo`/`push_undo`, top-bar buttons, shortcuts in `update`, stack-panel "clear", tests `history_structural_undo_redo` + `history_coalesces_param_drag`.
+- [x] [`ROADMAP.md`](ROADMAP.md) -- v0.4 undo bullet updated to the shipped snapshot/coalescing design; r3$3t TODO marked done.
+
 ## 2026-07-25 -- effect stack UI (branch `feat/ui-effect-stack`)
 
 Third v0.4 keystone branch: the app state becomes a real multi-effect stack. The picker checkboxes now append (with randomized params, becoming the canvas target) or remove entries -- one instance per kind for now, since a checkbox can't express duplicates; the stack caps at the renderer's `MAX_STACK` (16) with a red error label when full. The right panel becomes the stack list: one collapsible section per entry with enable ("on") toggle, move up/down, remove, per-entry rndm, a "canvas target" radio (image clicks/drags route to that entry), and the generated param sliders; the global multiplier now scales every enabled entry and hides only when nothing scalable is enabled. Reorder/remove ops are collected during the draw and applied after the loop, keeping the selection on the same logical entry.
