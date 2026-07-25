@@ -33,7 +33,9 @@ Effects shipped so far (18): channel/split `chrmabrr8` (chromatic), `chnl$hft` (
 
 The post-milestone phased plan (v0.2 → v1.0 and beyond) lives in [`ROADMAP.md`](ROADMAP.md). `PLAN.md` remains the detailed spec for the v0.1 milestone.
 
-**Next:** v0.3.x golden-image harness + toolchain pin (pre-keystone safety net), then v0.4 — effect-chain pipeline + undo/redo + declarative param specs (the keystone; see `ROADMAP.md`). v0.4's four shader effects are already done; the stack/undo/param-spec/project-file architecture remains.
+The v0.3.x safety net is **complete**: golden-image regression harness (`src/golden.rs`, test-only module; fixture + 19 baselines under `tests/`; `UPDATE_GOLDEN=1 cargo test golden` regenerates) and `rust-toolchain.toml` pin (1.96.0).
+
+**Next:** v0.4 — effect-chain pipeline + undo/redo + declarative param specs (the keystone; see `ROADMAP.md`). Its four shader effects are already done; the stack/undo/param-spec/project-file architecture remains. Release discipline starts here: tag the phase, one-line `CHANGELOG.md` entry.
 
 Dev-machine note: the build laptop (Bay Trail Atom, Void) has no usable hardware Vulkan and wgpu's GL backend is broken on its driver, so it runs on Mesa lavapipe software Vulkan (`mesa-vulkan-lavapipe`). See project memory `gpu-backend-bay-trail`.
 
