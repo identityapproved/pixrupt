@@ -6,6 +6,12 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-25 -- toolchain pin (branch `chore/build-toolchain-pin`)
+
+Second half of the v0.3.x safety net: pin the compiler so goldens, clippy, and fmt always run against a known toolchain. Pinned to 1.96.0 (the current stable on the dev machine) with rustfmt + clippy components. Bumps are deliberate, own-commit acts. Build, tests (4/4 incl. goldens), clippy, fmt all verified under the pin.
+
+- [ ] [`rust-toolchain.toml`](rust-toolchain.toml) -- new; channel 1.96.0, components rustfmt + clippy.
+
 ## 2026-07-25 — golden-image harness (branch `test/effects-golden-harness`)
 
 The v0.3.x pre-keystone safety net from `ROADMAP.md`: render every effect at default params over a committed 256×256 fixture, read pixels back off the GPU, compare against baseline PNGs with a small tolerance (per-channel diff ≤ 2, ≤ 0.2% bad pixels — step-edge effects can flip whole pixels on driver float variance). `UPDATE_GOLDEN=1 cargo test golden` regenerates. Lives as a test-only `src/golden.rs` module (crate is a binary without a lib target, so `tests/golden.rs` can't import the renderer); `tests/` holds only the fixture and baselines. Baselines generated on lavapipe.
