@@ -10,9 +10,10 @@
 use eframe::egui;
 use std::path::PathBuf;
 
-/// Image extensions the picker lists (compared case-insensitively). Anything
-/// not in this set is hidden from the file list.
-const PICKER_EXTS: &[&str] = &["png", "jpg", "jpeg", "bmp", "gif", "webp"];
+/// Extensions the picker lists (compared case-insensitively): images plus
+/// `.pixrupt` project files (the load path dispatches on the extension).
+/// Anything not in this set is hidden from the file list.
+const PICKER_EXTS: &[&str] = &["png", "jpg", "jpeg", "bmp", "gif", "webp", "pixrupt"];
 
 /// A sensible starting directory: `$HOME`, else the process CWD, else `/` — so
 /// a dialog always opens somewhere readable.

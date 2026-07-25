@@ -544,9 +544,7 @@ pub enum ParamKind {
 /// (v0.4) `.pixrupt` serialization — adding an effect never touches UI code.
 #[derive(Copy, Clone)]
 pub struct ParamSpec {
-    /// Stable snake_case identifier (serialization key). Unread until the
-    /// v0.4 `.pixrupt` project-file branch wires it up.
-    #[allow(dead_code)]
+    /// Stable snake_case identifier (the `.pixrupt` serialization key).
     pub key: &'static str,
     /// UI label.
     pub label: &'static str,
@@ -833,6 +831,18 @@ impl EffectKind {
         }
     }
 
+    /// Stable lowercase identifier for `.pixrupt` files and golden filenames
+    /// (the `Debug` name, lowercased — ascii, unlike the styled `label`).
+    pub fn slug(self) -> String {
+        format!("{self:?}").to_lowercase()
+    }
+
+    /// Reverse of [`slug`](EffectKind::slug). `None` for unknown names (a
+    /// project file from a newer pixrupt).
+    pub fn from_slug(s: &str) -> Option<EffectKind> {
+        EffectKind::ALL.into_iter().find(|k| k.slug() == s)
+    }
+
     /// A fresh effect of this kind with default parameters.
     pub fn default_effect(self) -> Effect {
         match self {
@@ -1100,12 +1110,13 @@ impl Effect {
     }
 
     /// The uniform struct viewed as f32 slots — every uniform field is f32,
-    /// so a [`ParamSpec::index`] addresses one slot directly.
-    fn fields(&self) -> &[f32] {
+    /// so a [`ParamSpec::index`] addresses one slot directly. `pub(crate)`
+    /// for the `.pixrupt` (de)serializer.
+    pub(crate) fn fields(&self) -> &[f32] {
         bytemuck::cast_slice(self.uniform_bytes())
     }
 
-    fn fields_mut(&mut self) -> &mut [f32] {
+    pub(crate) fn fields_mut(&mut self) -> &mut [f32] {
         bytemuck::cast_slice_mut(self.uniform_bytes_mut())
     }
 

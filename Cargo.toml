@@ -21,6 +21,9 @@ image = "0.25"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
 anyhow = "1"
+# .pixrupt project files (versioned JSON snapshot of the effect stack).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [dev-dependencies]
 # Headless egui UI testing (lockstep with egui/eframe). Drives `controls_ui`
