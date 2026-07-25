@@ -304,7 +304,13 @@ impl RenderResources {
     }
 
     /// Upload a new image and rebuild the bind group around it.
-    fn upload_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, up: &TextureUpload) {
+    /// `pub(crate)` so the golden-image harness can feed it a fixture directly.
+    pub(crate) fn upload_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        up: &TextureUpload,
+    ) {
         let size = wgpu::Extent3d {
             width: up.width,
             height: up.height,
