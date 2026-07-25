@@ -146,11 +146,11 @@ checkable claim.
     uniforms, rendered by ping-ponging between two GPU textures.
   - **Sidebar** — per-entry sliders; drag to reorder; enable/disable; per-effect
     blend mode + opacity.
-  - **Undo/redo** — command history over `(add | remove | reorder | param_change)`;
-    snapshot uniforms only (not textures); debounce rapid slider changes.
-    - TODO: the `r3$3t` button currently clears the single active effect to
-      `None` (the app's default state). Once the stack + history land, reset
-      should clear the whole chain (and be itself undoable), not just one effect.
+  - **Undo/redo** — history over `(add | remove | reorder | toggle |
+    param_change)`; snapshots of the (small, `Copy`) stack, not textures;
+    param changes coalesce per pointer-drag so a slider sweep is one step.
+    - DONE: reset became the stack panel's `clear` button — clears the whole
+      chain and is itself undoable (the old single-effect `r3$3t` TODO).
   - **Project file** — `.pixrupt` = versioned JSON (image path/hash + ordered
     effect list + uniforms + canvas size).
 - **Effects — SHIPPED EARLY** (landed as single-pass effects before the stack):

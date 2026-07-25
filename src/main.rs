@@ -59,10 +59,26 @@ struct Pixrupt {
     /// Index of the entry canvas clicks/drags apply to. Follows the newest
     /// added entry; switchable per entry in the right panel.
     selected: usize,
+    /// Undo history: stack snapshots, oldest first. Snapshotting (rather than
+    /// command objects) is fine here — a snapshot is at most `MAX_STACK` Copy
+    /// entries of ~40 bytes. Param-slider drags coalesce into one step (see
+    /// `history_tick`); structural changes (add/remove/reorder/toggle) commit
+    /// immediately as their own steps.
+    undo: Vec<Vec<StackEntry>>,
+    /// Redo history: snapshots undone from `undo`, cleared by any new edit.
+    redo: Vec<Vec<StackEntry>>,
+    /// The stack as of the last committed undo point.
+    baseline: Vec<StackEntry>,
+    /// The stack as of the previous frame (change detector).
+    last_stack: Vec<StackEntry>,
+    /// A param-only coalescing window is open: changes are accumulating into
+    /// one pending undo step that commits when the pointer is released.
+    pending: bool,
     /// Global value multiplier (1..100). Scales every enabled entry's
     /// slider-backed params just before they reach the GPU (see
     /// `Effect::scaled`), so effects can be pushed past their slider ranges
     /// without moving every slider. Toggles (axis/cycle/mode) are unaffected.
+    /// A view knob, not an edit — not tracked by undo.
     multiplier: f32,
     /// PRNG backing the randomizer (the "rndm" button + click-on-canvas).
     /// Seeded once at startup; advanced on each randomize so repeated clicks
@@ -99,6 +115,31 @@ enum StackOp {
     MoveDown(usize),
     Remove(usize),
     Randomize(usize),
+}
+
+/// Undo history depth. Beyond this the oldest step is dropped.
+const MAX_HISTORY: usize = 64;
+
+/// Whether two stack states hold the same entries with the same parameters.
+/// Uniform bytes stand in for per-field comparison — they *are* the params.
+fn stacks_eq(a: &[StackEntry], b: &[StackEntry]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| {
+            x.enabled == y.enabled
+                && x.effect.kind() == y.effect.kind()
+                && x.effect.uniform_bytes() == y.effect.uniform_bytes()
+        })
+}
+
+/// Whether two stack states differ *structurally* — different length, order,
+/// kinds, or enable flags — as opposed to differing only in parameter values.
+/// Structural edits are discrete clicks and get their own undo step at once;
+/// param edits coalesce while a slider/canvas drag is in flight.
+fn stacks_differ_structurally(a: &[StackEntry], b: &[StackEntry]) -> bool {
+    a.len() != b.len()
+        || a.iter()
+            .zip(b)
+            .any(|(x, y)| x.enabled != y.enabled || x.effect.kind() != y.effect.kind())
 }
 
 /// Compact UTC timestamp `YYYYMMDD-HHMMSS` for default output file names.
@@ -156,6 +197,11 @@ impl Pixrupt {
         Self {
             stack: Vec::new(),
             selected: 0,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            baseline: Vec::new(),
+            last_stack: Vec::new(),
+            pending: false,
             multiplier: 1.0,
             rng: Rng::new(seed),
             image_size: [w, h],
@@ -225,7 +271,22 @@ impl Pixrupt {
     /// then the global multiplier. `update` only shows this panel while the
     /// stack is non-empty.
     fn stack_ui(&mut self, ui: &mut egui::Ui) {
-        ui.heading("stack");
+        ui.horizontal(|ui| {
+            ui.heading("stack");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // The r3$3t successor (see ROADMAP v0.4 TODO): clears the
+                // whole chain. A structural edit like any other, so it lands
+                // in the undo history automatically.
+                if ui
+                    .button("clear")
+                    .on_hover_text("Remove all effects (undoable)")
+                    .clicked()
+                {
+                    self.stack.clear();
+                    self.selected = 0;
+                }
+            });
+        });
         ui.label("Applied top to bottom.");
         ui.separator();
         // Reorder/remove ops are collected during the draw and applied after
@@ -289,6 +350,76 @@ impl Pixrupt {
                     .max_decimals(0)
                     .clamping(egui::SliderClamping::Always),
             );
+        }
+    }
+
+    /// End-of-frame history bookkeeping. Detects what this frame's UI did to
+    /// the stack and turns it into undo steps:
+    /// - a *structural* change (add / remove / reorder / enable-toggle)
+    ///   commits immediately as its own step (closing any open param window
+    ///   first, as an earlier separate step);
+    /// - *param-only* changes open a coalescing window that commits as one
+    ///   step when the pointer is released — a whole slider or canvas drag
+    ///   becomes a single undo, without a timer.
+    fn history_tick(&mut self, pointer_down: bool) {
+        if !stacks_eq(&self.stack, &self.last_stack) {
+            self.redo.clear();
+            if stacks_differ_structurally(&self.stack, &self.last_stack) {
+                if self.pending {
+                    // The param window that preceded this click becomes its
+                    // own committed step first.
+                    self.push_undo(self.baseline.clone());
+                    self.pending = false;
+                }
+                let snap = std::mem::take(&mut self.last_stack);
+                self.push_undo(snap);
+                self.baseline = self.stack.clone();
+            } else {
+                self.pending = true;
+            }
+        }
+        if self.pending && !pointer_down {
+            self.push_undo(self.baseline.clone());
+            self.baseline = self.stack.clone();
+            self.pending = false;
+        }
+        self.last_stack = self.stack.clone();
+    }
+
+    /// Push one snapshot onto the undo stack, dropping the oldest past the
+    /// depth cap.
+    fn push_undo(&mut self, snap: Vec<StackEntry>) {
+        self.undo.push(snap);
+        if self.undo.len() > MAX_HISTORY {
+            self.undo.remove(0);
+        }
+    }
+
+    /// Step back one undo point. The current state moves to the redo stack.
+    fn undo(&mut self) {
+        // An open param window is an uncommitted edit: close it first so the
+        // undo returns to the pre-drag state, not something mid-drag.
+        if self.pending {
+            self.push_undo(self.baseline.clone());
+            self.pending = false;
+        }
+        if let Some(prev) = self.undo.pop() {
+            self.redo.push(self.stack.clone());
+            self.stack = prev;
+            self.baseline = self.stack.clone();
+            self.last_stack = self.stack.clone();
+            self.selected = self.selected.min(self.stack.len().saturating_sub(1));
+        }
+    }
+
+    /// Reapply the most recently undone step.
+    fn redo(&mut self) {
+        if let Some(next) = self.redo.pop() {
+            self.undo.push(self.stack.clone());
+            self.stack = next;
+            self.baseline = self.stack.clone();
+            self.last_stack = self.stack.clone();
+            self.selected = self.selected.min(self.stack.len().saturating_sub(1));
         }
     }
 
@@ -371,10 +502,30 @@ impl Pixrupt {
     fn top_bar_ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.heading("pixrupt");
-            // Push the exit button to the far right.
+            // Push the exit button to the far right; undo/redo sit beside it
+            // so they stay reachable even when the stack panel is hidden
+            // (e.g. right after undoing into an empty stack).
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("✖").on_hover_text("Exit").clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                ui.separator();
+                if ui
+                    .add_enabled(!self.redo.is_empty(), egui::Button::new("↷"))
+                    .on_hover_text("Redo (Ctrl+Shift+Z / Ctrl+Y)")
+                    .clicked()
+                {
+                    self.redo();
+                }
+                if ui
+                    .add_enabled(
+                        !self.undo.is_empty() || self.pending,
+                        egui::Button::new("↶"),
+                    )
+                    .on_hover_text("Undo (Ctrl+Z)")
+                    .clicked()
+                {
+                    self.undo();
                 }
             });
         });
@@ -481,6 +632,29 @@ impl eframe::App for Pixrupt {
     /// because egui is immediate-mode, the panels/widgets are re-emitted each
     /// time and reflect the current `self` state.
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        // Undo/redo shortcuts. Consumed first so a focused slider's arrow-key
+        // handling can't swallow them. Ctrl+Shift+Z before Ctrl+Z — shortcut
+        // matching ignores extra modifiers otherwise.
+        let (undo_hit, redo_hit) = ctx.input_mut(|i| {
+            let redo = i.consume_shortcut(&egui::KeyboardShortcut::new(
+                egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+                egui::Key::Z,
+            )) || i.consume_shortcut(&egui::KeyboardShortcut::new(
+                egui::Modifiers::CTRL,
+                egui::Key::Y,
+            ));
+            let undo = i.consume_shortcut(&egui::KeyboardShortcut::new(
+                egui::Modifiers::CTRL,
+                egui::Key::Z,
+            ));
+            (undo, redo)
+        });
+        if redo_hit {
+            self.redo();
+        } else if undo_hit {
+            self.undo();
+        }
+
         // Left column: all controls. The body lives in `controls_ui` so it can
         // be driven headless by egui_kittest (no wgpu canvas needed).
         // `exact_width` (not `default_width`) pins the panel so it doesn't
@@ -593,6 +767,12 @@ impl eframe::App for Pixrupt {
         if let Some(path) = self.save_dialog.show(ctx) {
             self.save_image(path, frame);
         }
+
+        // History bookkeeping after every widget has had its say this frame.
+        // Pointer-down keeps a param coalescing window open so a slider or
+        // canvas drag undoes as one step.
+        let pointer_down = ctx.input(|i| i.pointer.any_down());
+        self.history_tick(pointer_down);
     }
 }
 
@@ -609,6 +789,11 @@ mod tests {
         Pixrupt {
             stack: Vec::new(),
             selected: 0,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            baseline: Vec::new(),
+            last_stack: Vec::new(),
+            pending: false,
             multiplier: 1.0,
             rng: Rng::new(1),
             image_size: [512, 512],
@@ -709,5 +894,69 @@ mod tests {
         app.apply_stack_op(StackOp::Remove(1));
         assert_eq!(app.selected, 0);
         assert_eq!(app.stack.len(), 1);
+    }
+
+    /// Structural edits become immediate single undo steps; undo restores the
+    /// prior state and redo reapplies, with redo cleared by a fresh edit.
+    #[test]
+    fn history_structural_undo_redo() {
+        let mut app = headless();
+        // Frame 1: add an effect (structural).
+        app.stack
+            .push(StackEntry::new(EffectKind::Invert.default_effect()));
+        app.history_tick(false);
+        // Frame 2: add another.
+        app.stack
+            .push(StackEntry::new(EffectKind::Pixelate.default_effect()));
+        app.history_tick(false);
+        assert_eq!(app.undo.len(), 2);
+
+        app.undo();
+        assert_eq!(app.stack.len(), 1);
+        assert_eq!(app.stack[0].effect.kind(), EffectKind::Invert);
+        app.undo();
+        assert!(app.stack.is_empty());
+        app.redo();
+        app.redo();
+        assert_eq!(app.stack.len(), 2);
+
+        // A new edit after an undo clears the redo branch.
+        app.undo();
+        app.stack[0].enabled = false;
+        app.history_tick(false);
+        assert!(app.redo.is_empty());
+    }
+
+    /// Param-only changes coalesce while the pointer is held and commit as a
+    /// single step on release — a whole slider drag is one undo.
+    #[test]
+    fn history_coalesces_param_drag() {
+        let mut app = headless();
+        app.stack
+            .push(StackEntry::new(EffectKind::Pixelate.default_effect()));
+        app.history_tick(false);
+        assert_eq!(app.undo.len(), 1);
+
+        // Three frames of slider movement with the button held: no commits.
+        for cells in [10.0, 20.0, 30.0] {
+            if let Effect::Pixelate(u) = &mut app.stack[0].effect {
+                u.cells = cells;
+            }
+            app.history_tick(true);
+        }
+        assert_eq!(app.undo.len(), 1);
+
+        // Release: the drag commits as one step.
+        app.history_tick(false);
+        assert_eq!(app.undo.len(), 2);
+
+        // Undo returns to the pre-drag (default) value, not a mid-drag one.
+        app.undo();
+        match &app.stack[0].effect {
+            Effect::Pixelate(u) => {
+                assert_eq!(u.cells, effects::PixelateUniforms::default().cells)
+            }
+            other => panic!("expected pixelate, got {:?}", other.kind()),
+        }
     }
 }
