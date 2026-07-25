@@ -26,9 +26,25 @@ clear ascii enum (e.g. `Effect::ChannelShift`) and maps it to the styled label.
   source resolution.
 - **Local-first, offline, free.** GPL-3.0-or-later, single static binary, no
   telemetry, no accounts, no paywall.
+- **Seeded & reproducible.** Every stochastic effect takes an explicit `u64`
+  seed exposed as a regular parameter (with a randomize button). Same source +
+  same stack + same seeds = the same image, bit-for-bit — which is what makes
+  `.pixrupt` project files a full recipe, not a hint.
 - **No AI, no video, no AR through v1.0.** These are large, separate problems
   (models, timelines, camera/landmarks) and are explicitly out of scope until
   after 1.0, if ever.
+
+## Release discipline
+
+Minimal ceremony, applied from v0.4 onward:
+
+- Stay in `0.x` until the v1.0 phase. **Patch** bump (`0.x.y`) = new effects or
+  fixes; **minor** bump (`0.x`) = architecture change (new trait, new file
+  format, new pipeline stage).
+- Tag the commit that completes a phase; add a one-line entry to
+  `CHANGELOG.md` per tag. Nothing more.
+- `main` always builds, always runs, goldens always green (once the harness
+  exists — see the pre-v0.4 safety net below).
 
 ## Current state (done)
 
@@ -45,9 +61,11 @@ The v0.1 milestone plus several extras are already shipped:
   (in-app save dialog).
 
 So the I/O and direct-manipulation groundwork the roadmap below assumes is
-largely in place. The effect abstraction (v0.2) and the distortion family
-(v0.3) have since shipped — 14 effects total; the next focus is the v0.4
-effect-chain pipeline + undo/redo keystone.
+largely in place. The effect abstraction (v0.2), the distortion family (v0.3),
+and the four halftone & dither shaders originally listed under v0.4 have since
+shipped — 18 effects total. The next focus is the golden-image harness
+(pre-v0.4 safety net), then the v0.4 effect-chain pipeline + undo/redo
+keystone.
 
 ---
 
@@ -92,11 +110,38 @@ the first cluster of cheap shader effects.
   - **`w4rp`** (Warp) — radial-falloff UV displacement at a clicked point
     (brush-driven accumulation in v0.5).
 
+## v0.3.x — Golden-image harness + toolchain pin — **pre-keystone safety net**
+
+**Goal:** prove refactors are behavior-preserving *before* the v0.4 rewrite
+touches every effect. Until this exists, "nothing broke" is a hope, not a
+checkable claim.
+
+- **Toolchain pin:** add `rust-toolchain.toml` (`Cargo.lock` is already
+  committed). No dependency upgrades in this phase.
+- **Golden harness** (`tests/golden.rs`):
+  - Load a small fixture (`tests/fixtures/input.png`, ~256×256).
+  - For each effect: offscreen render at fixed params (+ fixed seed once seeds
+    exist) → `copy_texture_to_buffer` → readback (reusing the export path's
+    256-byte row-padding handling) → compare against
+    `tests/golden/<effect>.png`.
+  - GPU output is compared with a small per-channel epsilon (driver/backend
+    variance), not byte-exact.
+  - `UPDATE_GOLDEN=1 cargo test` regenerates baselines; a regen must be a
+    deliberate, reviewed act.
+  - Runs on lavapipe (the dev laptop's software Vulkan), so CI-friendly.
+
 ## v0.4 — Effect-chain pipeline + undo/redo — **KEYSTONE**
 
 **Goal:** the unlock. Until this exists, every later effect is a one-off.
 
 - **Architecture:**
+  - **Declarative effect params** — each effect declares a `&[ParamSpec]`
+    (`key`, `label`, `kind`: slider / toggle / choice / color / **seed**, plus
+    a default). The right panel is *generated* from the specs instead of a
+    hand-written `ui()` match arm per effect; the same specs are the
+    serialization schema for `.pixrupt` files and the target for `rndm`
+    (randomize). Seed is a first-class param kind: `u64` + dice button.
+    Adding an effect stops touching UI code.
   - **Effect stack** — ordered, named list of effect instances, each with its own
     uniforms, rendered by ping-ponging between two GPU textures.
   - **Sidebar** — per-entry sliders; drag to reorder; enable/disable; per-effect
@@ -108,9 +153,11 @@ the first cluster of cheap shader effects.
       should clear the whole chain (and be itself undoable), not just one effect.
   - **Project file** — `.pixrupt` = versioned JSON (image path/hash + ordered
     effect list + uniforms + canvas size).
-- **Effects (cheap once the stack exists):** **`crt`** (Scanlines / CRT), **`hlft`**
-  (Halftone — Bayer + dot-screen), **`dthr`** (Dither — ordered Bayer;
-  error-diffusion is CPU, see v0.6), **`thrsh`** (Threshold — 1-bit luma cut).
+- **Effects — SHIPPED EARLY** (landed as single-pass effects before the stack):
+  **`crt`** (Scanlines / CRT), **`hlft`** (Halftone — Bayer + dot-screen),
+  **`dthr`** (Dither — ordered Bayer; error-diffusion is CPU, see v0.6),
+  **`thrsh`** (Threshold — 1-bit luma cut). Remaining v0.4 work is the
+  stack / undo / project-file architecture itself.
 
 ## v0.5 — Brush-mask system + painted effects
 
@@ -144,6 +191,11 @@ the first cluster of cheap shader effects.
   - **`chnlsmr`** (Channel Smear) — directional smear per channel, no gray fade.
   - **`1ntrf3rns`** (Moiré) — frequency-grid interference (`cos(uv.x*fx) *
     cos(uv.y*fy)`) mixed with the source.
+  - **`gr41n`** (Grain) — seeded hash noise blended over the image. Uniforms:
+    amount, size (1-px vs clumpy), monochrome vs per-channel, blend mode
+    (overlay / soft-light / add), seed.
+  - **`m0blur`** (Motion Blur) — directional N-sample line blur along an
+    angle. Uniforms: angle, distance, optional asymmetric fade (trail).
 
 ## v0.7 — Pseudo-3D heightfield family
 
@@ -158,13 +210,14 @@ the first cluster of cheap shader effects.
   foreground color, or a spectral LUT. Orbit + zoom camera via drag. Optional
   transparent extrusion.
 
-## v0.8 — Color maps, gradients, subpixel, edges
+## v0.8 — Color maps, gradients, subpixel, edges + print & texture pack
 
-**Goal:** the color/geometry pass.
+**Goal:** the color/geometry pass, plus the print-shop / texture family.
 
 - **Effects:**
   - **`lut`** (Gradient Map) — luma-indexed 1-D LUT; two-color custom + preset
-    gradients; optional grain pre-pass.
+    gradients (incl. **chrome / gold / steel** multi-stop ramps — the classic
+    airbrush-metal look, pairs with `txt` in v0.9); optional grain pre-pass.
   - **`sbpx`** (Subpixel Grid) — sample the source at sub-pixel offsets weighted by
     an RGB-stripe / triad mask; multiple stripe modes.
   - **`outln`** (Edge Detect) — Sobel/Scharr; colorize by edge angle or a single
@@ -175,6 +228,25 @@ the first cluster of cheap shader effects.
   - **`prsm`** (Reflective Polygon Overlay) — draggable/resizable polygon that
     samples the image with a slight normal-map warp; background darken/solid-fill
     outside it.
+- **Print & texture pack:**
+  - **`3r0d3`** (Erosion / Dilation) — morphological min/max filter, the
+    "distressed stamp" primitive. Uniforms: radius, iterations (multi-pass via
+    the v0.4 ping-pong), erode vs dilate mode, optional pre-threshold for the
+    eaten-away print look.
+  - **`$k3tch`** (Sketch) — pencil-sketch: grayscale + inverted-blur
+    color-dodge blend, optional edge-pass mix. Uniforms: detail, line weight,
+    invert (chalk vs pencil).
+  - **`hlft` upgrades** — extend the shipped halftone: screen angle, element
+    shape (dot / line / square), grid (square / hex), foreground/background
+    colors, invert.
+  - **`c4m0`** (Camouflage / Pattern generator) — multi-octave value noise
+    posterized into 3–5 palette bands. Uniforms: scale, octaves, palette
+    (woodland / desert / urban / custom), softness, seed. First **generator**
+    effect: works with *no* source image — requires a "new canvas" source
+    option (blank canvas at a chosen size) alongside image load.
+  - **`d$trss`** (Distress) — procedural grunge/scratch mask (seeded noise),
+    applied as overlay or alpha punch-out (the vintage-tee print effect).
+    Uniforms: texture preset, intensity, scale, mode, seed.
 
 ## v0.9 — Text + collage + frames + preset library
 
@@ -251,19 +323,22 @@ the first cluster of cheap shader effects.
 v0.1 (current)
    └── v0.2 (effect trait + channel/color)
          └── v0.3 (distortion shaders)
-               └── v0.4 (PIPELINE + UNDO + PROJECT FILE)  ← keystone
-                     ├── v0.5 (brush mask)
-                     │     └── v0.6 (pixel sort + analog) [CPU-effect support]
-                     │           └── v0.10 (byte corruption + ASCII) [CPU]
-                     ├── v0.7 (3D heightfield) [depth buffer]
-                     ├── v0.8 (gradient / subpixel / edges / fill)
-                     └── v0.9 (text + collage + presets) [needs v0.7, v0.8]
-                                 └── v0.11 (aesthetic packs)
-                                       └── v1.0 (polish + packaging)
+               └── v0.3.x (GOLDEN HARNESS + toolchain pin)  ← safety net
+                     └── v0.4 (PIPELINE + UNDO + PARAM SPECS + PROJECT FILE)  ← keystone
+                           ├── v0.5 (brush mask)
+                           │     └── v0.6 (pixel sort + analog + grain/motion blur) [CPU-effect support]
+                           │           └── v0.10 (byte corruption + ASCII) [CPU]
+                           ├── v0.7 (3D heightfield) [depth buffer]
+                           ├── v0.8 (gradient / subpixel / edges / fill + print & texture pack)
+                           └── v0.9 (text + collage + presets) [needs v0.7, v0.8]
+                                       └── v0.11 (aesthetic packs)
+                                             └── v1.0 (polish + packaging)
 ```
 
-The hard dependency is **v0.4 before v0.5+**. The CPU-effect hook (v0.6) and the
-depth-buffer support (v0.7) are the other two architectural gates.
+The hard dependency is **v0.4 before v0.5+**, with the golden harness landing
+first so the v0.4 refactor is provably behavior-preserving. The CPU-effect hook
+(v0.6) and the depth-buffer support (v0.7) are the other two architectural
+gates.
 
 ## Explicitly out of scope (through v1.0)
 
