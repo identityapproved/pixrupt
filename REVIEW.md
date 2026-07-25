@@ -10,10 +10,10 @@ the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
 Second v0.4 keystone branch: the renderer now renders an ordered `&[Effect]` list instead of one effect. Pass i samples the previous output (the source image for pass 0) and renders into one of two ping-pong intermediate textures at source resolution; the on-screen canvas and the export path both resample the final intermediate through the identity (`n0n3`) pipeline. Per-pass params ride a dynamically-offset uniform buffer (one 64-byte slice per entry at the device's offset alignment, `MAX_STACK` = 16), so N passes share one submit without last-write-wins clobbering. The app still drives a single active effect (`active_stack()` returns 0 or 1 entries); the stack UI is the next branch. Behavior-preserving: all 19 goldens pass unchanged (a regen reproduced byte-identical files); a new `stack_chromatic_invert` golden covers the multi-pass chain.
 
-- [ ] [`src/renderer.rs`](src/renderer.rs) -- `StackTargets` (source bind group + ping/pong views/bind groups), dynamic-offset uniform layout + per-entry `write_uniforms`, `encode_stack` pass loop, `render_to_rgba` takes `&[Effect]` and finishes with an identity resample, `EffectCallback.effect` -> `effects: Vec<Effect>` (prepare encodes stack passes; paint resamples final output), `MAX_STACK` const.
-- [ ] [`src/main.rs`](src/main.rs) -- new `active_stack()` helper (empty for `n0n3`, else one multiplier-scaled entry); callback + save call sites updated.
-- [ ] [`src/golden.rs`](src/golden.rs) -- cases become (name, stack) pairs; new `stack_chromatic_invert` case.
-- [ ] [`tests/golden/stack_chromatic_invert.png`](tests/golden/stack_chromatic_invert.png) -- new baseline (chromatic feeding invert).
+- [x] [`src/renderer.rs`](src/renderer.rs) -- `StackTargets` (source bind group + ping/pong views/bind groups), dynamic-offset uniform layout + per-entry `write_uniforms`, `encode_stack` pass loop, `render_to_rgba` takes `&[Effect]` and finishes with an identity resample, `EffectCallback.effect` -> `effects: Vec<Effect>` (prepare encodes stack passes; paint resamples final output), `MAX_STACK` const.
+- [x] [`src/main.rs`](src/main.rs) -- new `active_stack()` helper (empty for `n0n3`, else one multiplier-scaled entry); callback + save call sites updated.
+- [x] [`src/golden.rs`](src/golden.rs) -- cases become (name, stack) pairs; new `stack_chromatic_invert` case.
+- [x] [`tests/golden/stack_chromatic_invert.png`](tests/golden/stack_chromatic_invert.png) -- new baseline (chromatic feeding invert).
 
 ## 2026-07-25 -- declarative param specs (branch `refactor/effects-param-specs`)
 
