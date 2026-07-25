@@ -20,11 +20,11 @@ mod picker;
 mod project;
 mod renderer;
 
-use effects::{Effect, EffectKind, Rng, StackEntry};
+use effects::{EffectKind, Rng, StackEntry};
 use eframe::egui;
 use eframe::egui_wgpu;
 use picker::{FilePicker, SaveDialog};
-use renderer::{EffectCallback, RenderResources, TextureUpload, MAX_STACK};
+use renderer::{EffectCallback, EffectInstance, RenderResources, TextureUpload, MAX_STACK};
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
@@ -543,11 +543,13 @@ impl Pixrupt {
     /// The effect stack handed to the renderer this frame: enabled entries in
     /// order, each with the global multiplier applied, capped at the
     /// renderer's `MAX_STACK`. Empty means the canvas shows the raw image.
-    fn active_stack(&self) -> Vec<Effect> {
+    /// Masks arrive with the brush painter (next v0.5 branch) — unmasked
+    /// until then.
+    fn active_stack(&self) -> Vec<EffectInstance> {
         self.stack
             .iter()
             .filter(|e| e.enabled)
-            .map(|e| e.effect.scaled(self.multiplier))
+            .map(|e| EffectInstance::unmasked(e.effect.scaled(self.multiplier)))
             .take(MAX_STACK)
             .collect()
     }
@@ -849,6 +851,7 @@ impl eframe::App for Pixrupt {
                 EffectCallback {
                     effects: self.active_stack(),
                     upload: self.pending_upload.take(),
+                    mask_uploads: Vec::new(),
                 },
             ));
         });
@@ -873,6 +876,7 @@ impl eframe::App for Pixrupt {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use effects::Effect;
     use egui_kittest::kittest::Queryable;
     use egui_kittest::Harness;
 
