@@ -10,12 +10,12 @@ the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
 The v0.3.x pre-keystone safety net from `ROADMAP.md`: render every effect at default params over a committed 256×256 fixture, read pixels back off the GPU, compare against baseline PNGs with a small tolerance (per-channel diff ≤ 2, ≤ 0.2% bad pixels — step-edge effects can flip whole pixels on driver float variance). `UPDATE_GOLDEN=1 cargo test golden` regenerates. Lives as a test-only `src/golden.rs` module (crate is a binary without a lib target, so `tests/golden.rs` can't import the renderer); `tests/` holds only the fixture and baselines. Baselines generated on lavapipe.
 
-- [ ] [`src/golden.rs`](src/golden.rs) — new test-only module: deterministic fixture generator, headless wgpu device, render→readback→compare loop, `UPDATE_GOLDEN` regen path.
-- [ ] [`src/main.rs`](src/main.rs) — register `#[cfg(test)] mod golden`.
-- [ ] [`src/renderer.rs`](src/renderer.rs) — `upload_texture` widened to `pub(crate)` so the harness can feed the fixture directly.
-- [ ] [`src/effects.rs`](src/effects.rs) — `EffectKind` derives `Debug` (golden filenames); pre-existing rustfmt drift in `scalable()` folded in.
-- [ ] [`tests/fixtures/input.png`](tests/fixtures/input.png) — committed fixture: gradients + disc + ring + checker + noise band.
-- [ ] `tests/golden/*.png` — 19 baseline images, one per effect (incl. `none` passthrough).
+- [x] [`src/golden.rs`](src/golden.rs) — new test-only module: deterministic fixture generator, headless wgpu device, render→readback→compare loop, `UPDATE_GOLDEN` regen path.
+- [x] [`src/main.rs`](src/main.rs) — register `#[cfg(test)] mod golden`.
+- [x] [`src/renderer.rs`](src/renderer.rs) — `upload_texture` widened to `pub(crate)` so the harness can feed the fixture directly.
+- [x] [`src/effects.rs`](src/effects.rs) — `EffectKind` derives `Debug` (golden filenames); pre-existing rustfmt drift in `scalable()` folded in.
+- [x] [`tests/fixtures/input.png`](tests/fixtures/input.png) — committed fixture: gradients + disc + ring + checker + noise band.
+- [x] `tests/golden/*.png` — 19 baseline images, one per effect (incl. `none` passthrough).
 
 ## 2026-07-25 — merge external plan into roadmap (branch `docs/meta-roadmap-merge`)
 
