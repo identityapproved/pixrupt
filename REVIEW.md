@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-25 -- effect stack UI (branch `feat/ui-effect-stack`)
+
+Third v0.4 keystone branch: the app state becomes a real multi-effect stack. The picker checkboxes now append (with randomized params, becoming the canvas target) or remove entries -- one instance per kind for now, since a checkbox can't express duplicates; the stack caps at the renderer's `MAX_STACK` (16) with a red error label when full. The right panel becomes the stack list: one collapsible section per entry with enable ("on") toggle, move up/down, remove, per-entry rndm, a "canvas target" radio (image clicks/drags route to that entry), and the generated param sliders; the global multiplier now scales every enabled entry and hides only when nothing scalable is enabled. Reorder/remove ops are collected during the draw and applied after the loop, keeping the selection on the same logical entry.
+
+- [ ] [`src/effects.rs`](src/effects.rs) -- new `StackEntry` (effect + enabled flag), the unit the stack/undo/project-file work shares.
+- [ ] [`src/main.rs`](src/main.rs) -- `effect: Effect` state replaced by `stack: Vec<StackEntry>` + `selected`; picker append/remove wiring; `params_ui` -> `stack_ui` + `StackOp`/`apply_stack_op`; canvas click/drag/cursor route to the selected entry; `active_stack()` filters enabled entries; tests reworked (`picker_appends_pixelate`, `unchecking_removes_entry`, new `stack_ops_track_selection`).
+
 ## 2026-07-25 -- renderer stack pipeline (branch `refactor/renderer-stack-pipeline`)
 
 Second v0.4 keystone branch: the renderer now renders an ordered `&[Effect]` list instead of one effect. Pass i samples the previous output (the source image for pass 0) and renders into one of two ping-pong intermediate textures at source resolution; the on-screen canvas and the export path both resample the final intermediate through the identity (`n0n3`) pipeline. Per-pass params ride a dynamically-offset uniform buffer (one 64-byte slice per entry at the device's offset alignment, `MAX_STACK` = 16), so N passes share one submit without last-write-wins clobbering. The app still drives a single active effect (`active_stack()` returns 0 or 1 entries); the stack UI is the next branch. Behavior-preserving: all 19 goldens pass unchanged (a regen reproduced byte-identical files); a new `stack_chromatic_invert` golden covers the multi-pass chain.

@@ -19,11 +19,11 @@ mod golden;
 mod picker;
 mod renderer;
 
-use effects::{Effect, EffectKind, Rng};
+use effects::{Effect, EffectKind, Rng, StackEntry};
 use eframe::egui;
 use eframe::egui_wgpu;
 use picker::{FilePicker, SaveDialog};
-use renderer::{EffectCallback, RenderResources, TextureUpload};
+use renderer::{EffectCallback, RenderResources, TextureUpload, MAX_STACK};
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
@@ -51,13 +51,17 @@ fn main() -> eframe::Result<()> {
 /// egui's callback type-map (see `new`); this struct only carries the small,
 /// per-frame-mutable UI/CPU state.
 struct Pixrupt {
-    /// The active effect and its parameters, live-edited by the side-panel
-    /// dropdown + sliders. Copied into the paint callback each frame and
-    /// written to the GPU uniform buffer.
-    effect: Effect,
-    /// Global value multiplier (1..100). Scales the active effect's
+    /// The ordered effect stack, live-edited by the picker checkboxes and the
+    /// right-panel entry list. Rendered top to bottom; copied into the paint
+    /// callback each frame. One instance per effect kind for now (the picker
+    /// is a checkbox per kind); duplicates need a different add UI.
+    stack: Vec<StackEntry>,
+    /// Index of the entry canvas clicks/drags apply to. Follows the newest
+    /// added entry; switchable per entry in the right panel.
+    selected: usize,
+    /// Global value multiplier (1..100). Scales every enabled entry's
     /// slider-backed params just before they reach the GPU (see
-    /// `Effect::scaled`), so an effect can be pushed past its slider range
+    /// `Effect::scaled`), so effects can be pushed past their slider ranges
     /// without moving every slider. Toggles (axis/cycle/mode) are unaffected.
     multiplier: f32,
     /// PRNG backing the randomizer (the "rndm" button + click-on-canvas).
@@ -86,6 +90,15 @@ struct Pixrupt {
     picker: FilePicker,
     /// In-app "Save image" dialog. Owns its own open/dir/filename state.
     save_dialog: SaveDialog,
+}
+
+/// A stack mutation requested from inside the entry list draw, applied after
+/// the loop (mutating mid-iteration would shift the indices being walked).
+enum StackOp {
+    MoveUp(usize),
+    MoveDown(usize),
+    Remove(usize),
+    Randomize(usize),
 }
 
 /// Compact UTC timestamp `YYYYMMDD-HHMMSS` for default output file names.
@@ -141,7 +154,8 @@ impl Pixrupt {
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(0x9E37_79B9_7F4A_7C15);
         Self {
-            effect: Effect::default(),
+            stack: Vec::new(),
+            selected: 0,
             multiplier: 1.0,
             rng: Rng::new(seed),
             image_size: [w, h],
@@ -170,29 +184,34 @@ impl Pixrupt {
             ui.separator();
         }
         // Effect picker: one collapsible list per category, collapsed by
-        // default, each effect a checkbox. Checkboxes (not radio/selectable)
-        // anticipate future multi-select — for now only one effect is active at
-        // a time, so ticking a box swaps to that effect and unticks the rest.
-        // Ticking randomizes the effect's parameters (a fresh look each time);
-        // unticking the active box returns to the default no-effect state.
-        // `None` is that default state, not a pickable effect — it isn't listed
-        // here; unticking is the way back to it.
-        ui.label("Effect");
-        let active = self.effect.kind();
+        // default, each effect a checkbox. Ticking appends that effect to the
+        // stack with randomized parameters (a fresh look each time) and makes
+        // it the canvas target; unticking removes it. One instance per kind
+        // for now — the checkbox model can't express duplicates. An empty
+        // stack is the default no-effect state, so `n0n3` isn't listed.
+        ui.label("Effects");
         for (group, kinds) in EffectKind::CATEGORIES {
             ui.add_space(2.0);
             egui::CollapsingHeader::new(*group)
                 .default_open(false)
                 .show(ui, |ui| {
                     for &k in *kinds {
-                        let mut on = k == active;
+                        let mut on = self.stack.iter().any(|e| e.effect.kind() == k);
                         if ui.checkbox(&mut on, k.label()).changed() {
                             if on {
-                                let mut e = k.default_effect();
-                                e.randomize(&mut self.rng);
-                                self.effect = e;
+                                if self.stack.len() >= MAX_STACK {
+                                    self.error =
+                                        Some(format!("Stack is full ({MAX_STACK} effects max)"));
+                                } else {
+                                    let mut e = k.default_effect();
+                                    e.randomize(&mut self.rng);
+                                    self.stack.push(StackEntry::new(e));
+                                    self.selected = self.stack.len() - 1;
+                                }
                             } else {
-                                self.effect = EffectKind::None.default_effect();
+                                self.stack.retain(|e| e.effect.kind() != k);
+                                self.selected =
+                                    self.selected.min(self.stack.len().saturating_sub(1));
                             }
                         }
                     }
@@ -200,33 +219,68 @@ impl Pixrupt {
         }
     }
 
-    /// Draw the right panel: everything that belongs to the *chosen* effect —
-    /// its plain name, its interaction hints, its parameter sliders, and the
-    /// global multiplier that scales them. `update` only shows this panel while
-    /// an effect is active, so it never renders for `EffectKind::None`.
-    fn params_ui(&mut self, ui: &mut egui::Ui) {
-        ui.heading(self.effect.kind().label());
-        ui.label(self.effect.kind().subtitle());
+    /// Draw the right panel: the ordered effect stack. One collapsible section
+    /// per entry with its per-entry controls (enable, reorder, remove,
+    /// randomize, canvas-target selector) and its generated parameter sliders,
+    /// then the global multiplier. `update` only shows this panel while the
+    /// stack is non-empty.
+    fn stack_ui(&mut self, ui: &mut egui::Ui) {
+        ui.heading("stack");
+        ui.label("Applied top to bottom.");
         ui.separator();
-        if self.effect.draggable() {
-            ui.label("Drag on the image to move it.");
+        // Reorder/remove ops are collected during the draw and applied after
+        // the loop — mutating the vec mid-iteration would shift the very
+        // indices the loop is walking.
+        let mut op = None;
+        for i in 0..self.stack.len() {
+            let kind = self.stack[i].effect.kind();
+            // Salt with the position, not the kind, so egui's open/closed
+            // memory follows the slot through reorders.
+            egui::CollapsingHeader::new(kind.label())
+                .id_salt(("stack_entry", i))
+                .default_open(true)
+                .show(ui, |ui| {
+                    ui.label(kind.subtitle());
+                    ui.horizontal(|ui| {
+                        let entry = &mut self.stack[i];
+                        ui.checkbox(&mut entry.enabled, "on")
+                            .on_hover_text("Render this entry (off keeps it in the list)");
+                        if ui.button("↑").on_hover_text("Move up").clicked() {
+                            op = Some(StackOp::MoveUp(i));
+                        }
+                        if ui.button("↓").on_hover_text("Move down").clicked() {
+                            op = Some(StackOp::MoveDown(i));
+                        }
+                        if ui.button("✖").on_hover_text("Remove from stack").clicked() {
+                            op = Some(StackOp::Remove(i));
+                        }
+                        if ui
+                            .button("rndm")
+                            .on_hover_text("Randomize parameters")
+                            .clicked()
+                        {
+                            op = Some(StackOp::Randomize(i));
+                        }
+                    });
+                    // Canvas clicks/drags apply to the target entry only.
+                    ui.radio_value(&mut self.selected, i, "canvas target")
+                        .on_hover_text("Image clicks randomize / drags manipulate this entry");
+                    if self.stack[i].effect.draggable() && self.selected == i {
+                        ui.label("Drag on the image to move it.");
+                    }
+                    ui.separator();
+                    self.stack[i].effect.ui(ui, &mut self.rng);
+                });
         }
-        ui.label("Click the image to randomize.");
+        if let Some(op) = op {
+            self.apply_stack_op(op);
+        }
         ui.separator();
-        // Per-effect controls, generated from the kind's ParamSpec table.
-        // Sliders mutate the effect in place; the new values reach the GPU
-        // through the paint callback this same frame.
-        self.effect.ui(ui, &mut self.rng);
-        ui.separator();
-        // Global value multiplier (1..100). Scales the slider-backed params on
-        // their way to the GPU (sliders keep their base values), so an effect
-        // can be pushed past its normal range. Toggles are not scaled.
-        // `SliderClamping::Always` clamps both drag and manual entry to the
-        // range, so a typed-in huge number can't blow the value up.
-        // Caption above, track fills width (matches the per-effect sliders, so
-        // nothing overflows the fixed-width panel). Hidden for effects whose
-        // params are levels/counts/locations — there the multiplier is a no-op.
-        if self.effect.scalable() {
+        // Global value multiplier (1..100). Scales every enabled entry's
+        // slider-backed params on their way to the GPU (sliders keep their
+        // base values). Hidden when no enabled entry has a magnitude to scale.
+        // `SliderClamping::Always` clamps both drag and manual entry.
+        if self.stack.iter().any(|e| e.enabled && e.effect.scalable()) {
             ui.label("Multiplier");
             ui.spacing_mut().slider_width = (ui.available_width() - 56.0).max(80.0);
             ui.add(
@@ -235,13 +289,43 @@ impl Pixrupt {
                     .max_decimals(0)
                     .clamping(egui::SliderClamping::Always),
             );
-            ui.separator();
         }
-        // Randomize the active effect's values (same as clicking the canvas).
-        // Lives with the params it shuffles, so it only exists while an effect
-        // is active.
-        if ui.button("rndm").clicked() {
-            self.effect.randomize(&mut self.rng);
+    }
+
+    /// Apply a deferred stack operation, keeping `selected` pointing at the
+    /// same logical entry (or the nearest survivor after a removal).
+    fn apply_stack_op(&mut self, op: StackOp) {
+        match op {
+            StackOp::MoveUp(i) if i > 0 => {
+                self.stack.swap(i, i - 1);
+                if self.selected == i {
+                    self.selected = i - 1;
+                } else if self.selected == i - 1 {
+                    self.selected = i;
+                }
+            }
+            StackOp::MoveDown(i) if i + 1 < self.stack.len() => {
+                self.stack.swap(i, i + 1);
+                if self.selected == i {
+                    self.selected = i + 1;
+                } else if self.selected == i + 1 {
+                    self.selected = i;
+                }
+            }
+            StackOp::Remove(i) if i < self.stack.len() => {
+                self.stack.remove(i);
+                if self.selected > i {
+                    self.selected -= 1;
+                }
+                self.selected = self.selected.min(self.stack.len().saturating_sub(1));
+            }
+            StackOp::Randomize(i) => {
+                if let Some(entry) = self.stack.get_mut(i) {
+                    entry.effect.randomize(&mut self.rng);
+                }
+            }
+            // Out-of-range move at the ends: nothing to do.
+            _ => {}
         }
     }
 
@@ -300,16 +384,16 @@ impl Pixrupt {
     /// to `path`. The output format is chosen from `path`'s extension (png, jpg,
     /// bmp, …); the `image` crate encodes accordingly. Errors are surfaced in
     /// the UI rather than panicking.
-    /// The effect stack handed to the renderer this frame. Still a single
-    /// active effect (with the global multiplier applied); the stack UI
-    /// arrives on the next v0.4 branch — the renderer already takes a list.
-    /// `None` means an empty stack: the canvas shows the raw image.
+    /// The effect stack handed to the renderer this frame: enabled entries in
+    /// order, each with the global multiplier applied, capped at the
+    /// renderer's `MAX_STACK`. Empty means the canvas shows the raw image.
     fn active_stack(&self) -> Vec<Effect> {
-        if self.effect.kind() == EffectKind::None {
-            Vec::new()
-        } else {
-            vec![self.effect.scaled(self.multiplier)]
-        }
+        self.stack
+            .iter()
+            .filter(|e| e.enabled)
+            .map(|e| e.effect.scaled(self.multiplier))
+            .take(MAX_STACK)
+            .collect()
     }
 
     fn save_image(&mut self, path: std::path::PathBuf, frame: &eframe::Frame) {
@@ -419,15 +503,15 @@ impl eframe::App for Pixrupt {
                 });
             });
 
-        // Right column: the active effect's parameters. Only exists while an
-        // effect is picked — with no effect there is nothing to adjust, so the
+        // Right column: the effect stack. Only exists while the stack is
+        // non-empty — with no effects there is nothing to adjust, so the
         // canvas gets the space back.
-        if self.effect.kind() != EffectKind::None {
+        if !self.stack.is_empty() {
             egui::SidePanel::right("params")
                 .resizable(false)
                 .exact_width(220.0)
                 .show(ctx, |ui| {
-                    egui::ScrollArea::vertical().show(ui, |ui| self.params_ui(ui));
+                    egui::ScrollArea::vertical().show(ui, |ui| self.stack_ui(ui));
                 });
         }
 
@@ -456,22 +540,30 @@ impl eframe::App for Pixrupt {
             let rect = egui::Rect::from_center_size(outer.center(), size);
             let response = ui.interact(rect, ui.id().with("canvas"), egui::Sense::click_and_drag());
 
-            // A click (press-release without a drag) randomizes the active
-            // effect's values — a fast way to explore the parameter space.
+            // A click (press-release without a drag) randomizes the target
+            // entry's values — a fast way to explore the parameter space.
             if response.clicked() {
-                self.effect.randomize(&mut self.rng);
+                if let Some(entry) = self.stack.get_mut(self.selected) {
+                    entry.effect.randomize(&mut self.rng);
+                }
             }
 
-            // Route a drag on the image to the active effect. The delta is
+            // Route a drag on the image to the target entry. The delta is
             // normalized by the displayed rect so it maps to image space
             // regardless of how the canvas is scaled/letterboxed. The effect
             // (via `CanvasDrag`) decides what the drag means.
             if response.dragged() && rect.width() > 0.0 && rect.height() > 0.0 {
                 let d = response.drag_delta();
-                self.effect.drag(d.x / rect.width(), d.y / rect.height());
+                if let Some(entry) = self.stack.get_mut(self.selected) {
+                    entry.effect.drag(d.x / rect.width(), d.y / rect.height());
+                }
             }
-            // Grab affordance while hovering/dragging a draggable effect.
-            if self.effect.draggable() && (response.hovered() || response.dragged()) {
+            // Grab affordance while hovering/dragging a draggable target.
+            let draggable = self
+                .stack
+                .get(self.selected)
+                .is_some_and(|e| e.effect.draggable());
+            if draggable && (response.hovered() || response.dragged()) {
                 let icon = if response.dragged() {
                     egui::CursorIcon::Grabbing
                 } else {
@@ -515,7 +607,8 @@ mod tests {
     /// driven headless by egui_kittest.
     fn headless() -> Pixrupt {
         Pixrupt {
-            effect: Effect::default(),
+            stack: Vec::new(),
+            selected: 0,
             multiplier: 1.0,
             rng: Rng::new(1),
             image_size: [512, 512],
@@ -540,38 +633,81 @@ mod tests {
         )
     }
 
-    /// Expanding a category list and ticking an effect's checkbox makes that
-    /// kind active — the checkbox→effect wiring in `controls_ui`. (Ticking also
-    /// randomizes the params, so assert the kind, not exact values.)
+    /// Expanding a category list and ticking an effect's checkbox appends
+    /// that kind to the stack and makes it the canvas target — the
+    /// checkbox→stack wiring in `controls_ui`. (Ticking also randomizes the
+    /// params, so assert the kind, not exact values.)
     #[test]
-    fn picker_selects_pixelate() {
+    fn picker_appends_pixelate() {
         let mut h = harness();
-        // Startup default is no effect, not pixelate.
-        assert!(matches!(h.state().effect, Effect::None(_)));
+        // Startup default is an empty stack.
+        assert!(h.state().stack.is_empty());
         // The list is collapsed by default; its checkboxes only exist once the
         // "distortion" header is expanded.
         h.get_by_label("distortion").click();
         h.run();
         h.get_by_label("pxl8").click();
         h.run();
-        assert!(
-            matches!(h.state().effect, Effect::Pixelate(_)),
-            "expected pixelate, got {:?}",
-            h.state().effect.kind().label()
-        );
+        let stack = &h.state().stack;
+        assert_eq!(stack.len(), 1);
+        assert_eq!(stack[0].effect.kind(), EffectKind::Pixelate);
+        assert!(stack[0].enabled);
+        assert_eq!(h.state().selected, 0);
     }
 
-    /// Unticking the active effect's checkbox returns to the default no-effect
-    /// state — the checkbox→`None` wiring in `controls_ui`.
+    /// Unticking a stacked effect's checkbox removes its entry — the
+    /// checkbox→remove wiring in `controls_ui`.
     #[test]
-    fn unchecking_clears_to_none() {
+    fn unchecking_removes_entry() {
         let mut h = harness();
-        h.state_mut().effect = EffectKind::Pixelate.default_effect();
+        h.state_mut()
+            .stack
+            .push(StackEntry::new(EffectKind::Pixelate.default_effect()));
         h.get_by_label("distortion").click();
         h.run();
-        // Box is ticked because pixelate is active; clicking it unticks.
+        // Box is ticked because pixelate is stacked; clicking it unticks.
         h.get_by_label("pxl8").click();
         h.run();
-        assert!(matches!(h.state().effect, Effect::None(_)));
+        assert!(h.state().stack.is_empty());
+    }
+
+    /// Reorder/remove ops keep `selected` on the same logical entry (or the
+    /// nearest survivor), and no-op cleanly at the ends.
+    #[test]
+    fn stack_ops_track_selection() {
+        let mut app = headless();
+        app.stack = vec![
+            StackEntry::new(EffectKind::Chromatic.default_effect()),
+            StackEntry::new(EffectKind::Invert.default_effect()),
+            StackEntry::new(EffectKind::Pixelate.default_effect()),
+        ];
+        app.selected = 1;
+
+        // Moving the selected entry down follows it.
+        app.apply_stack_op(StackOp::MoveDown(1));
+        assert_eq!(app.stack[2].effect.kind(), EffectKind::Invert);
+        assert_eq!(app.selected, 2);
+
+        // Moving it up follows it back.
+        app.apply_stack_op(StackOp::MoveUp(2));
+        assert_eq!(app.stack[1].effect.kind(), EffectKind::Invert);
+        assert_eq!(app.selected, 1);
+
+        // Moves at the ends are no-ops.
+        app.apply_stack_op(StackOp::MoveUp(0));
+        app.apply_stack_op(StackOp::MoveDown(2));
+        assert_eq!(app.stack[0].effect.kind(), EffectKind::Chromatic);
+        assert_eq!(app.stack[2].effect.kind(), EffectKind::Pixelate);
+
+        // Removing before the selection shifts it left with its entry.
+        app.apply_stack_op(StackOp::Remove(0));
+        assert_eq!(app.selected, 0);
+        assert_eq!(app.stack[0].effect.kind(), EffectKind::Invert);
+
+        // Removing the last entry clamps the selection.
+        app.selected = 1;
+        app.apply_stack_op(StackOp::Remove(1));
+        assert_eq!(app.selected, 0);
+        assert_eq!(app.stack.len(), 1);
     }
 }
