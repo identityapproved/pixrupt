@@ -6,6 +6,14 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-26 -- release v0.5.0 (branch `chore/meta-release-v0-5`)
+
+v0.5 complete; per release discipline: version bump, one-line changelog entry, status refresh, annotated tag `v0.5.0` on the merge.
+
+- [ ] [`Cargo.toml`](Cargo.toml) / [`Cargo.lock`](Cargo.lock) -- version 0.4.0 -> 0.5.0.
+- [ ] [`CHANGELOG.md`](CHANGELOG.md) -- 0.5.0 line: brush masks, compose pass, map effects, three new effects.
+- [ ] [`CLAUDE.md`](CLAUDE.md) -- status: v0.5 complete (what shipped, where); next = v0.6 CPU-effect support + pixel sort/analog pack.
+
 ## 2026-07-26 -- painted warp map effect (branch `feat/effects-warp-accumulate`)
 
 Fifth and last v0.5 branch: `w4rpm4p` (painted warp map), the roadmap's "accumulated w4rp". The entry's brush-painted R8 texture is consumed as a height field: the shader displaces UVs along its gradient (4 taps at `spread` distance), so positive strength pulls the image toward painted ridges (pinch), negative pushes away (bulge); flat regions stay put and strokes accumulate through the existing brush flow. Displacement is bounded by |strength| * 0.5 regardless of edge hardness. Renderer grows a map path: `EffectKind::uses_map()` kinds get pipelines on a 4-binding layout (common three + map at binding 3); `MaskRes` carries map bind groups alongside compose ones; a 1x1 zero map (wgpu zero-init, no write) backs unpainted entries so they render as exact passthrough -- proven by `warpmap.png` being byte-identical to `none.png` while `warpmap_painted.png` (half mask as height field) shows the seam displacement. Map effects skip the mask compose: the paint IS the effect. No main.rs changes -- the existing brush button, upload, and id plumbing just work.
