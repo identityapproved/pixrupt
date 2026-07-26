@@ -565,6 +565,28 @@ impl Default for SliceRepeatUniforms {
     }
 }
 
+/// `w4rpm4p` — painted warp map. 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct WarpMapUniforms {
+    /// Peak displacement in UV units at a full-range height edge. Signed:
+    /// positive pulls the image toward painted ridges, negative pushes away.
+    pub strength: f32,
+    /// Gradient tap spacing in UV units (how wide an edge the warp feels).
+    pub spread: f32,
+    pub _pad: [f32; 2],
+}
+
+impl Default for WarpMapUniforms {
+    fn default() -> Self {
+        Self {
+            strength: 0.2,
+            spread: 0.02,
+            _pad: [0.0; 2],
+        }
+    }
+}
+
 impl CanvasDrag for SliceRepeatUniforms {
     /// Dragging along the stretch axis grows/shrinks the smear (the roadmap's
     /// "stretch along the drag vector"); the cross-axis component slides the
@@ -750,6 +772,7 @@ pub enum EffectKind {
     Halftone,
     BloomBurn,
     SliceRepeat,
+    WarpMap,
 }
 
 impl EffectKind {
@@ -784,6 +807,7 @@ impl EffectKind {
                 EffectKind::Mirror,
                 EffectKind::Warp,
                 EffectKind::SliceRepeat,
+                EffectKind::WarpMap,
             ],
         ),
         (
@@ -799,7 +823,7 @@ impl EffectKind {
 
     /// All effects, in dropdown order. `None` (passthrough) leads — it is the
     /// startup default and the "no effect" choice.
-    pub const ALL: [EffectKind; 21] = [
+    pub const ALL: [EffectKind; 22] = [
         EffectKind::None,
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
@@ -821,6 +845,7 @@ impl EffectKind {
         EffectKind::Halftone,
         EffectKind::BloomBurn,
         EffectKind::SliceRepeat,
+        EffectKind::WarpMap,
     ];
 
     /// Styled id shown in the UI.
@@ -847,6 +872,7 @@ impl EffectKind {
             EffectKind::Halftone => "hlft",
             EffectKind::BloomBurn => "bl00mbrn",
             EffectKind::SliceRepeat => "sl1c3rpt",
+            EffectKind::WarpMap => "w4rpm4p",
         }
     }
 
@@ -874,6 +900,7 @@ impl EffectKind {
             EffectKind::Halftone => "halftone",
             EffectKind::BloomBurn => "bloom burn",
             EffectKind::SliceRepeat => "slice repeat",
+            EffectKind::WarpMap => "painted warp map",
         }
     }
 
@@ -901,6 +928,7 @@ impl EffectKind {
             EffectKind::Halftone => include_str!("../shaders/halftone.wgsl"),
             EffectKind::BloomBurn => include_str!("../shaders/bloomburn.wgsl"),
             EffectKind::SliceRepeat => include_str!("../shaders/slicerepeat.wgsl"),
+            EffectKind::WarpMap => include_str!("../shaders/warpmap.wgsl"),
         }
     }
 
@@ -914,6 +942,13 @@ impl EffectKind {
     /// project file from a newer pixrupt).
     pub fn from_slug(s: &str) -> Option<EffectKind> {
         EffectKind::ALL.into_iter().find(|k| k.slug() == s)
+    }
+
+    /// Whether this effect consumes the entry's painted texture as a warp /
+    /// displacement map instead of a compose mask. The renderer binds the
+    /// texture into the effect pass itself and skips the mask compose.
+    pub fn uses_map(self) -> bool {
+        matches!(self, EffectKind::WarpMap)
     }
 
     /// A fresh effect of this kind with default parameters.
@@ -940,6 +975,7 @@ impl EffectKind {
             EffectKind::Halftone => Effect::Halftone(Default::default()),
             EffectKind::BloomBurn => Effect::BloomBurn(Default::default()),
             EffectKind::SliceRepeat => Effect::SliceRepeat(Default::default()),
+            EffectKind::WarpMap => Effect::WarpMap(Default::default()),
         }
     }
 
@@ -1043,6 +1079,10 @@ impl EffectKind {
                 .scales()
                 .rand(-0.5, 0.5),
         ];
+        const WARP_MAP: &[ParamSpec] = &[
+            ParamSpec::slider("strength", "Strength", 0, -0.5, 0.5).scales(),
+            ParamSpec::slider("spread", "Spread", 1, 0.005, 0.1),
+        ];
         match self {
             EffectKind::None => &[],
             EffectKind::Chromatic => CHROMATIC,
@@ -1064,6 +1104,7 @@ impl EffectKind {
             EffectKind::Halftone => HALFTONE,
             EffectKind::BloomBurn => BLOOM_BURN,
             EffectKind::SliceRepeat => SLICE_REPEAT,
+            EffectKind::WarpMap => WARP_MAP,
         }
     }
 }
@@ -1119,6 +1160,7 @@ pub enum Effect {
     Halftone(HalftoneUniforms),
     BloomBurn(BloomBurnUniforms),
     SliceRepeat(SliceRepeatUniforms),
+    WarpMap(WarpMapUniforms),
 }
 
 impl Default for Effect {
@@ -1153,6 +1195,7 @@ impl Effect {
             Effect::Halftone(_) => EffectKind::Halftone,
             Effect::BloomBurn(_) => EffectKind::BloomBurn,
             Effect::SliceRepeat(_) => EffectKind::SliceRepeat,
+            Effect::WarpMap(_) => EffectKind::WarpMap,
         }
     }
 
@@ -1181,6 +1224,7 @@ impl Effect {
             Effect::Halftone(u) => bytemuck::bytes_of(u),
             Effect::BloomBurn(u) => bytemuck::bytes_of(u),
             Effect::SliceRepeat(u) => bytemuck::bytes_of(u),
+            Effect::WarpMap(u) => bytemuck::bytes_of(u),
         }
     }
 
@@ -1209,6 +1253,7 @@ impl Effect {
             Effect::Halftone(u) => bytemuck::bytes_of_mut(u),
             Effect::BloomBurn(u) => bytemuck::bytes_of_mut(u),
             Effect::SliceRepeat(u) => bytemuck::bytes_of_mut(u),
+            Effect::WarpMap(u) => bytemuck::bytes_of_mut(u),
         }
     }
 

@@ -239,6 +239,15 @@ fn golden_images() {
             mask: Some(1),
         }],
     ));
+    // Map path: the same half mask consumed as a warp height field — the
+    // displacement lives along the mask's seam.
+    cases.push((
+        "warpmap_painted".into(),
+        vec![EffectInstance {
+            effect: EffectKind::WarpMap.default_effect(),
+            mask: Some(1),
+        }],
+    ));
 
     let mut failures = Vec::new();
     for (name, effects) in &cases {
