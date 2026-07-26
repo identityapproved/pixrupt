@@ -10,10 +10,10 @@ the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
 Second v0.5 branch: the painted half of the interaction model. New `src/brush.rs`: CPU brush (radius in mask texels, hardness core + smoothstep falloff, flow, erase) stamping dabs along drag segments (quarter-radius spacing, no gaps) into per-entry R8 masks capped at 1024 long edge (~1 MB uploads, soft masks don't need image res). Stack panel: per-entry "brush" toggle (creates an all-zero mask -- effect hidden until painted in), fill / empty / off buttons, brush sliders while painting. Canvas: brush mode reroutes clicks+drags to painting (crosshair cursor); normal randomize/drag routing untouched otherwise. Masks live app-side keyed by `StackEntry.id` for the whole session (undo can resurrect an entry, mask intact); dirty masks upload once per change, and masks returning to the live set (undo resurrect / eye re-enable) re-dirty so the renderer re-uploads what it pruned. New image load clears masks (painted against old geometry). Masks stay outside undo history and `.pixrupt` v1 by design.
 
-- [ ] [`src/brush.rs`](src/brush.rs) -- new module: `Mask`, `Brush`, `mask_size` cap, dab/stroke math; tests for cap, dab shape/erase/clipping, gap-free strokes.
-- [ ] [`src/main.rs`](src/main.rs) -- mask/brush/painting/next_id/prev_mask_ids/stroke_last state; picker assigns entry ids; `mask_controls_ui` per entry; canvas paint routing; `drain_mask_uploads` (dirty + resurrect); `active_stack` carries mask ids; image load clears masks; project load assigns fresh ids; test `active_stack_carries_mask_ids`.
-- [ ] [`src/effects.rs`](src/effects.rs) -- `labeled_slider` widened to pub(crate) (brush sliders share the look); `id` allow(dead_code) dropped.
-- [ ] [`src/renderer.rs`](src/renderer.rs) -- `EffectInstance::unmasked` marked test-only-use.
+- [x] [`src/brush.rs`](src/brush.rs) -- new module: `Mask`, `Brush`, `mask_size` cap, dab/stroke math; tests for cap, dab shape/erase/clipping, gap-free strokes.
+- [x] [`src/main.rs`](src/main.rs) -- mask/brush/painting/next_id/prev_mask_ids/stroke_last state; picker assigns entry ids; `mask_controls_ui` per entry; canvas paint routing; `drain_mask_uploads` (dirty + resurrect); `active_stack` carries mask ids; image load clears masks; project load assigns fresh ids; test `active_stack_carries_mask_ids`.
+- [x] [`src/effects.rs`](src/effects.rs) -- `labeled_slider` widened to pub(crate) (brush sliders share the look); `id` allow(dead_code) dropped.
+- [x] [`src/renderer.rs`](src/renderer.rs) -- `EffectInstance::unmasked` marked test-only-use.
 
 ## 2026-07-25 -- renderer mask compose (branch `refactor/renderer-mask-compose`)
 
