@@ -150,6 +150,9 @@ struct MaskRes {
     view: wgpu::TextureView,
     /// Indexed by [`StageInput`] as usize; `None` until targets exist.
     compose_bgs: Option<[wgpu::BindGroup; 3]>,
+    /// Map-effect bind groups (the mask bound as a warp map into the effect
+    /// pass itself). Same indexing and lifecycle as `compose_bgs`.
+    map_bgs: Option<[wgpu::BindGroup; 3]>,
 }
 
 /// GPU resources built once and stashed in egui's callback type-map.
@@ -168,6 +171,15 @@ pub struct RenderResources {
     /// into intermediates, so a single SAVE_FORMAT pipeline suffices.
     compose_layout: wgpu::BindGroupLayout,
     compose_pipeline: wgpu::RenderPipeline,
+    /// Layout for map effects (`EffectKind::uses_map`): the common three
+    /// bindings plus the painted map texture at binding 3.
+    map_layout: wgpu::BindGroupLayout,
+    /// 1x1 all-zero map bound when a map effect has no painted texture yet,
+    /// so it renders as a passthrough instead of vanishing.
+    zero_map_view: wgpu::TextureView,
+    /// Bind groups over `zero_map_view`, one per stage input; rebuilt with
+    /// the targets like every mask's.
+    zero_map_bgs: Option<[wgpu::BindGroup; 3]>,
     sampler: wgpu::Sampler,
     /// One `UNIFORM_BUFFER_SIZE` slice per stack entry, at `uniform_stride`
     /// spacing (dynamic-offset alignment).
@@ -222,47 +234,73 @@ fn build_pipeline(
     })
 }
 
+/// The three bindings every effect pass shares:
+/// 0: uniform buffer (one dynamically-offset slice per stack entry, so N
+///    passes in one submit each see their own params), 1: sampled texture,
+/// 2: sampler. Map effects extend this with the painted map at binding 3.
+fn bind_group_layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
+    [
+        wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: true,
+                min_binding_size: wgpu::BufferSize::new(UNIFORM_BUFFER_SIZE),
+            },
+            count: None,
+        },
+        wgpu::BindGroupLayoutEntry {
+            binding: 1,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        },
+        wgpu::BindGroupLayoutEntry {
+            binding: 2,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        },
+    ]
+}
+
 impl RenderResources {
     pub fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("pixrupt.bind_group_layout"),
-            entries: &[
-                // 0: uniform buffer (one dynamically-offset slice per stack
-                // entry, so N passes in one submit each see their own params)
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: true,
-                        min_binding_size: wgpu::BufferSize::new(UNIFORM_BUFFER_SIZE),
-                    },
-                    count: None,
-                },
-                // 1: sampled texture
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                // 2: sampler
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+            entries: &bind_group_layout_entries(),
         });
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("pixrupt.pipeline_layout"),
             bind_group_layouts: &[&bind_group_layout],
+            push_constant_ranges: &[],
+        });
+
+        // Map effects take the common layout plus the painted map at binding 3.
+        let mut map_entries = bind_group_layout_entries().to_vec();
+        map_entries.push(wgpu::BindGroupLayoutEntry {
+            binding: 3,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        });
+        let map_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("pixrupt.map_layout"),
+            entries: &map_entries,
+        });
+        let map_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("pixrupt.map_pipeline_layout"),
+            bind_group_layouts: &[&map_layout],
             push_constant_ranges: &[],
         });
 
@@ -273,16 +311,16 @@ impl RenderResources {
                 label: Some(kind.label()),
                 source: wgpu::ShaderSource::Wgsl(kind.shader_source().into()),
             });
-            let onscreen = build_pipeline(
-                device,
-                &pipeline_layout,
-                &shader,
-                target_format,
-                "pixrupt.pipeline",
-            );
+            let layout = if kind.uses_map() {
+                &map_pipeline_layout
+            } else {
+                &pipeline_layout
+            };
+            let onscreen =
+                build_pipeline(device, layout, &shader, target_format, "pixrupt.pipeline");
             let offscreen = build_pipeline(
                 device,
-                &pipeline_layout,
+                layout,
                 &shader,
                 SAVE_FORMAT,
                 "pixrupt.offscreen_pipeline",
@@ -365,11 +403,32 @@ impl RenderResources {
             mapped_at_creation: false,
         });
 
+        // wgpu zero-initializes textures, so this is a valid "no displacement"
+        // map without a write.
+        let zero_map = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pixrupt.zero_map"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let zero_map_view = zero_map.create_view(&wgpu::TextureViewDescriptor::default());
+
         Self {
             pipelines,
             bind_group_layout,
             compose_layout,
             compose_pipeline,
+            map_layout,
+            zero_map_view,
+            zero_map_bgs: None,
             sampler,
             uniform_buffer,
             uniform_stride,
@@ -457,7 +516,59 @@ impl RenderResources {
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let compose_bgs = self.make_compose_bgs(device, &view);
-        self.masks.insert(up.id, MaskRes { view, compose_bgs });
+        let map_bgs = self.make_map_bgs(device, &view);
+        self.masks.insert(
+            up.id,
+            MaskRes {
+                view,
+                compose_bgs,
+                map_bgs,
+            },
+        );
+    }
+
+    /// Map-effect bind groups for one painted texture: the common uniform /
+    /// input / sampler bindings plus the map at binding 3, one per possible
+    /// entry input. `None` until the image targets exist.
+    fn make_map_bgs(
+        &self,
+        device: &wgpu::Device,
+        map_view: &wgpu::TextureView,
+    ) -> Option<[wgpu::BindGroup; 3]> {
+        let targets = self.targets.as_ref()?;
+        let make = |input: StageInput| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("pixrupt.map_bind_group"),
+                layout: &self.map_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &self.uniform_buffer,
+                            offset: 0,
+                            size: wgpu::BufferSize::new(UNIFORM_BUFFER_SIZE),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(targets.input_view(input)),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(map_view),
+                    },
+                ],
+            })
+        };
+        Some([
+            make(StageInput::Source),
+            make(StageInput::Ping),
+            make(StageInput::Pong),
+        ])
     }
 
     /// Drop masks whose entries no longer exist (or no longer reference
@@ -552,6 +663,28 @@ impl RenderResources {
             };
             let input = targets.input_of(i);
             let offset = i as u32 * self.uniform_stride;
+            // Map effects consume the painted texture inside the effect pass
+            // (no compose): bind the entry's map, or the zero map while
+            // nothing is painted yet (passthrough).
+            if inst.effect.kind().uses_map() {
+                let map_bg = inst
+                    .mask
+                    .and_then(|id| self.masks.get(&id))
+                    .and_then(|m| m.map_bgs.as_ref())
+                    .or(self.zero_map_bgs.as_ref())
+                    .map(|bgs| &bgs[input as usize]);
+                if let Some(map_bg) = map_bg {
+                    Self::encode_pass(
+                        encoder,
+                        "pixrupt.stack_map_pass",
+                        targets.out_view(i),
+                        &pipeline.offscreen,
+                        map_bg,
+                        &[offset],
+                    );
+                }
+                continue;
+            }
             // A mask id only masks if its texture (and bind groups) exist;
             // otherwise the entry renders unmasked rather than vanishing.
             let compose_bg = inst
@@ -788,18 +921,22 @@ impl RenderResources {
         });
 
         // Existing masks reference the old intermediates in their compose
-        // bind groups — rebuild them against the new targets.
+        // and map bind groups — rebuild them against the new targets.
         let ids: Vec<u64> = self.masks.keys().copied().collect();
         for id in ids {
             let view = &self.masks[&id].view;
             // (borrow dance: make_compose_bgs needs &self while the map entry
             // is live, so clone the view handle first — it's refcounted.)
             let view = view.clone();
-            let bgs = self.make_compose_bgs(device, &view);
+            let compose_bgs = self.make_compose_bgs(device, &view);
+            let map_bgs = self.make_map_bgs(device, &view);
             if let Some(mask) = self.masks.get_mut(&id) {
-                mask.compose_bgs = bgs;
+                mask.compose_bgs = compose_bgs;
+                mask.map_bgs = map_bgs;
             }
         }
+        let zero_view = self.zero_map_view.clone();
+        self.zero_map_bgs = self.make_map_bgs(device, &zero_view);
     }
 }
 

@@ -6,6 +6,17 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-26 -- painted warp map effect (branch `feat/effects-warp-accumulate`)
+
+Fifth and last v0.5 branch: `w4rpm4p` (painted warp map), the roadmap's "accumulated w4rp". The entry's brush-painted R8 texture is consumed as a height field: the shader displaces UVs along its gradient (4 taps at `spread` distance), so positive strength pulls the image toward painted ridges (pinch), negative pushes away (bulge); flat regions stay put and strokes accumulate through the existing brush flow. Displacement is bounded by |strength| * 0.5 regardless of edge hardness. Renderer grows a map path: `EffectKind::uses_map()` kinds get pipelines on a 4-binding layout (common three + map at binding 3); `MaskRes` carries map bind groups alongside compose ones; a 1x1 zero map (wgpu zero-init, no write) backs unpainted entries so they render as exact passthrough -- proven by `warpmap.png` being byte-identical to `none.png` while `warpmap_painted.png` (half mask as height field) shows the seam displacement. Map effects skip the mask compose: the paint IS the effect. No main.rs changes -- the existing brush button, upload, and id plumbing just work.
+
+- [ ] [`shaders/warpmap.wgsl`](shaders/warpmap.wgsl) -- new shader: 4-tap gradient of the painted map, UV displacement along it.
+- [ ] [`src/effects.rs`](src/effects.rs) -- `WarpMapUniforms` (strength/spread, one vec4), `EffectKind::WarpMap` + all match arms, `ALL` 21 -> 22, spec table `WARP_MAP`, `EffectKind::uses_map()`, "distortion" category entry.
+- [ ] [`src/renderer.rs`](src/renderer.rs) -- `bind_group_layout_entries()` extracted; `map_layout` + per-kind pipeline layout pick; `zero_map_view`/`zero_map_bgs`; `MaskRes.map_bgs` + `make_map_bgs`; map branch in `encode_stack` (single pass, no compose); rebuilds on image upload.
+- [ ] [`src/golden.rs`](src/golden.rs) -- new `warpmap_painted` case (half mask as height field).
+- [ ] [`tests/golden/warpmap.png`](tests/golden/warpmap.png) / [`tests/golden/warpmap_painted.png`](tests/golden/warpmap_painted.png) -- new baselines.
+- [ ] [`CLAUDE.md`](CLAUDE.md) -- effect count 20 -> 21, `w4rpm4p` added to the shipped list.
+
 ## 2026-07-26 -- slice repeat effect (branch `feat/effects-slice-repeat`)
 
 Fourth v0.5 branch: `sl1c3rpt` (slice repeat), second of the painted-effect trio. Freezes a 1-pixel slice (column or row at `position`) and stretches it across the signed span `position .. position + extent` -- the window-smear glitch; the far edge of the span is a hard cut, the rest of the image untouched. Drag-interactive (`CanvasDrag`): the along-axis drag component grows/shrinks the smear (the roadmap's "stretch along the drag vector"), the cross-axis component slides the frozen slice. Params: axis choice (Vertical/Horizontal), position (0..1), extent (-1..1, scales, rand -0.5..0.5). Lives under "distortion". Golden regen added only `slicerepeat.png`, all existing baselines byte-identical.

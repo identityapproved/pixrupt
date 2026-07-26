@@ -29,7 +29,7 @@ v0.3 (distortion & displacement) is **complete**: `w4v3` (wave), `blkdsp` (block
 
 The v0.4 shader effects shipped early (before the effect-stack keystone), as single-pass effects under a new "halftone & dither" category: `thrsh` (threshold), `dthr` (ordered dither), `crt` (scanlines), `hlft` (halftone).
 
-Effects shipped so far (20): channel/split `chrmabrr8` (chromatic), `chnl$hft` (channel shift); color/tone `1nvrt`, `d3z2luma` (grayscale), `h3u$hft` (hue rotate), `s4tr8` (saturation), `br1ghtns`, `cntrst`, `bl00mbrn` (bloom burn); distortion `w4v3`, `blkdsp`, `pxl8`, `palm0$`, `mrr`, `w4rp`, `sl1c3rpt` (slice repeat, drag-interactive); halftone/dither `thrsh`, `dthr`, `crt`, `hlft`.
+Effects shipped so far (21): channel/split `chrmabrr8` (chromatic), `chnl$hft` (channel shift); color/tone `1nvrt`, `d3z2luma` (grayscale), `h3u$hft` (hue rotate), `s4tr8` (saturation), `br1ghtns`, `cntrst`, `bl00mbrn` (bloom burn); distortion `w4v3`, `blkdsp`, `pxl8`, `palm0$`, `mrr`, `w4rp`, `sl1c3rpt` (slice repeat, drag-interactive), `w4rpm4p` (painted warp map); halftone/dither `thrsh`, `dthr`, `crt`, `hlft`.
 
 The post-milestone phased plan (v0.2 → v1.0 and beyond) lives in [`ROADMAP.md`](ROADMAP.md). `PLAN.md` remains the detailed spec for the v0.1 milestone.
 
