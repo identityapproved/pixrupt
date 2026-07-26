@@ -515,6 +515,31 @@ impl Default for HalftoneUniforms {
     }
 }
 
+/// `bl00mbrn` — bloom/burn. 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct BloomBurnUniforms {
+    /// Luma cutoff: only pixels brighter than this feed the glow.
+    pub threshold: f32,
+    /// Glow radius in UV units (1.0 = full image width).
+    pub radius: f32,
+    /// Glow strength added on top of the base image.
+    pub bloom: f32,
+    /// Overexposure + oversaturation push, `0.0` off.
+    pub burn: f32,
+}
+
+impl Default for BloomBurnUniforms {
+    fn default() -> Self {
+        Self {
+            threshold: 0.6,
+            radius: 0.02,
+            bloom: 0.8,
+            burn: 0.25,
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Declarative parameter specs.
 // ---------------------------------------------------------------------------
@@ -687,6 +712,7 @@ pub enum EffectKind {
     Dither,
     Crt,
     Halftone,
+    BloomBurn,
 }
 
 impl EffectKind {
@@ -708,6 +734,7 @@ impl EffectKind {
                 EffectKind::Saturation,
                 EffectKind::Brightness,
                 EffectKind::Contrast,
+                EffectKind::BloomBurn,
             ],
         ),
         (
@@ -734,7 +761,7 @@ impl EffectKind {
 
     /// All effects, in dropdown order. `None` (passthrough) leads — it is the
     /// startup default and the "no effect" choice.
-    pub const ALL: [EffectKind; 19] = [
+    pub const ALL: [EffectKind; 20] = [
         EffectKind::None,
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
@@ -754,6 +781,7 @@ impl EffectKind {
         EffectKind::Dither,
         EffectKind::Crt,
         EffectKind::Halftone,
+        EffectKind::BloomBurn,
     ];
 
     /// Styled id shown in the UI.
@@ -778,6 +806,7 @@ impl EffectKind {
             EffectKind::Dither => "dthr",
             EffectKind::Crt => "crt",
             EffectKind::Halftone => "hlft",
+            EffectKind::BloomBurn => "bl00mbrn",
         }
     }
 
@@ -803,6 +832,7 @@ impl EffectKind {
             EffectKind::Dither => "ordered dither",
             EffectKind::Crt => "scanlines",
             EffectKind::Halftone => "halftone",
+            EffectKind::BloomBurn => "bloom burn",
         }
     }
 
@@ -828,6 +858,7 @@ impl EffectKind {
             EffectKind::Dither => include_str!("../shaders/dither.wgsl"),
             EffectKind::Crt => include_str!("../shaders/crt.wgsl"),
             EffectKind::Halftone => include_str!("../shaders/halftone.wgsl"),
+            EffectKind::BloomBurn => include_str!("../shaders/bloomburn.wgsl"),
         }
     }
 
@@ -865,6 +896,7 @@ impl EffectKind {
             EffectKind::Dither => Effect::Dither(Default::default()),
             EffectKind::Crt => Effect::Crt(Default::default()),
             EffectKind::Halftone => Effect::Halftone(Default::default()),
+            EffectKind::BloomBurn => Effect::BloomBurn(Default::default()),
         }
     }
 
@@ -955,6 +987,12 @@ impl EffectKind {
         const HALFTONE: &[ParamSpec] = &[ParamSpec::slider("cells", "Cells", 0, 8.0, 300.0)
             .rand(16.0, 200.0)
             .scales()];
+        const BLOOM_BURN: &[ParamSpec] = &[
+            ParamSpec::slider("threshold", "Threshold", 0, 0.0, 1.0).rand(0.3, 0.9),
+            ParamSpec::slider("radius", "Radius", 1, 0.0, 0.1).scales(),
+            ParamSpec::slider("bloom", "Bloom", 2, 0.0, 2.0).scales(),
+            ParamSpec::slider("burn", "Burn", 3, 0.0, 1.0).scales(),
+        ];
         match self {
             EffectKind::None => &[],
             EffectKind::Chromatic => CHROMATIC,
@@ -974,6 +1012,7 @@ impl EffectKind {
             EffectKind::Dither => DITHER,
             EffectKind::Crt => CRT,
             EffectKind::Halftone => HALFTONE,
+            EffectKind::BloomBurn => BLOOM_BURN,
         }
     }
 }
@@ -1027,6 +1066,7 @@ pub enum Effect {
     Dither(DitherUniforms),
     Crt(CrtUniforms),
     Halftone(HalftoneUniforms),
+    BloomBurn(BloomBurnUniforms),
 }
 
 impl Default for Effect {
@@ -1059,6 +1099,7 @@ impl Effect {
             Effect::Dither(_) => EffectKind::Dither,
             Effect::Crt(_) => EffectKind::Crt,
             Effect::Halftone(_) => EffectKind::Halftone,
+            Effect::BloomBurn(_) => EffectKind::BloomBurn,
         }
     }
 
@@ -1085,6 +1126,7 @@ impl Effect {
             Effect::Dither(u) => bytemuck::bytes_of(u),
             Effect::Crt(u) => bytemuck::bytes_of(u),
             Effect::Halftone(u) => bytemuck::bytes_of(u),
+            Effect::BloomBurn(u) => bytemuck::bytes_of(u),
         }
     }
 
@@ -1111,6 +1153,7 @@ impl Effect {
             Effect::Dither(u) => bytemuck::bytes_of_mut(u),
             Effect::Crt(u) => bytemuck::bytes_of_mut(u),
             Effect::Halftone(u) => bytemuck::bytes_of_mut(u),
+            Effect::BloomBurn(u) => bytemuck::bytes_of_mut(u),
         }
     }
 
