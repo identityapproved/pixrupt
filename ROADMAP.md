@@ -14,6 +14,13 @@ by the plain name in parentheses. The styled ids are display strings only — so
 use characters like `$` that are not identifier-safe; the Rust source keeps a
 clear ascii enum (e.g. `Effect::ChannelShift`) and maps it to the styled label.
 
+**Picking this up cold?** Read [Current state](#current-state-done) for what
+exists, then the [Implementation playbook](#implementation-playbook) — a
+codebase map, step-by-step recipes for the two kinds of effect, the invariants
+that must not break, and the per-branch workflow. The phase sections below are
+the *what*; the playbook is the *how*, and following it literally is enough to
+keep the architecture intact.
+
 ## Design principles
 
 - **Shader-first.** Most effects are a single WGSL fragment shader on the wgpu
@@ -43,29 +50,179 @@ Minimal ceremony, applied from v0.4 onward:
   format, new pipeline stage).
 - Tag the commit that completes a phase; add a one-line entry to
   `CHANGELOG.md` per tag. Nothing more.
-- `main` always builds, always runs, goldens always green (once the harness
-  exists — see the pre-v0.4 safety net below).
+- `main` always builds, always runs, goldens always green (`cargo test` —
+  the harness has existed since v0.3.x).
 
 ## Current state (done)
 
-The v0.1 milestone plus several extras are already shipped:
+Everything through **v0.5.0** is shipped and tagged: image I/O with in-app
+dialogs, the multi-effect stack pipeline (ping-pong intermediates,
+dynamic-offset uniforms), declarative param specs driving a generated UI +
+randomize + `.pixrupt` serialization, snapshot undo/redo, the golden-image
+regression harness, the brush-mask system (generic compose pass + CPU brush +
+map effects), and 21 effects across four categories. `CLAUDE.md` carries the
+detailed per-phase status; `CHANGELOG.md` the tag history. The next phase is
+**v0.6** (CPU-effect support + pixel sort / analog pack).
 
-- Load image (in-app file browser), live GPU preview via an `egui_wgpu` paint
-  callback.
-- **`chrmabrr8`** (Chromatic aberration) WGSL effect: X/Y split offset + strength.
-- **Direct manipulation** — drag on the canvas drives the active effect through
-  the `effects::CanvasDrag` trait; sliders stay in sync.
-- **Cyclic mode** toggle — wrap samples past the edge (repeat sampler) vs clamp.
-- **Export** to PNG / JPEG / BMP / GIF at native resolution, default name
-  `pixrupt_<timestamp>.<source-ext>`, saved next to the source by default
-  (in-app save dialog).
+## Implementation playbook
 
-So the I/O and direct-manipulation groundwork the roadmap below assumes is
-largely in place. The effect abstraction (v0.2), the distortion family (v0.3),
-and the four halftone & dither shaders originally listed under v0.4 have since
-shipped — 18 effects total. The next focus is the golden-image harness
-(pre-v0.4 safety net), then the v0.4 effect-chain pipeline + undo/redo
-keystone.
+How to continue this codebase without re-deriving its conventions. The
+architecture is deliberately mechanical: most future work is one of the
+recipes below. Follow them literally; the compiler and the test suite enforce
+most of the invariants.
+
+### Codebase map
+
+Seven source files, ~6k lines. What lives where, and what each one is allowed
+to know about:
+
+- `src/main.rs` (~1.3k) — eframe app struct `Pixrupt` + all UI. Owns the stack
+  (`Vec<StackEntry>`), undo/redo history, session masks (`HashMap<u64, Mask>`),
+  brush settings, the picker/save dialogs, canvas interaction routing (paint vs
+  drag vs randomize), and keyboard shortcuts. This is the only file that knows
+  about egui layout.
+- `src/effects.rs` (~1.5k) — every uniform struct, the `Effect` / `EffectKind`
+  dispatch enums, the `ParamSpec` system, the generated param UI, randomize,
+  the multiplier, and `CanvasDrag`. No GPU types beyond `bytemuck`. This is
+  where an effect *is*.
+- `src/renderer.rs` (~1k) — all wgpu: pipelines per kind, bind-group layouts,
+  the ping-pong `StackTargets`, mask/map textures, `encode_stack`, offscreen
+  `render_to_rgba` for export, and the `egui_wgpu` callback. Knows nothing
+  about which effect does what — it only moves bytes and binds textures.
+- `src/brush.rs` (~200) — pure CPU: `Mask` (R8 + dirty flag), `Brush`
+  (radius/hardness/flow/erase), dab and stroke math. No GPU, no UI, fully
+  unit-testable.
+- `src/project.rs` (~230) — `.pixrupt` (de)serialization over `ParamSpec` keys,
+  schema versioning, image hashing.
+- `src/picker.rs` (~265) — the in-app file browser (load + save dialogs).
+- `src/golden.rs` (~270) — test-only regression harness (headless wgpu device,
+  fixture generator, render/readback/compare, `UPDATE_GOLDEN` regen).
+
+The layering rule that keeps this mechanical: **`renderer.rs` never matches on
+a specific effect**, and **`effects.rs` never touches wgpu**. Every crossing
+between them goes through `uniform_bytes()`, `EffectKind::ALL`, and
+`shader_source()`.
+
+### Slicing a phase into branches
+
+Phases ship as a sequence of small topic branches, each independently
+reviewable and mergeable, in dependency order: **architecture first, then the
+features that consume it**. v0.4 went pipeline -> stack UI -> undo -> project
+file; v0.5 went mask compose (renderer only, no user-visible change) -> brush
+painting (UI) -> one branch per new effect. Keep to that shape: a branch that
+changes the renderer should land and be verified by goldens *before* the
+branch that adds a feature on top of it. One logical change per branch, and a
+branch that only adds an effect should touch only the files in the recipe
+above.
+
+### Recipe: add a single-pass GPU effect
+
+This is ~90% of all remaining effect work. Every dispatch point enumerates
+`EffectKind::ALL`, so the renderer, golden harness, picker UI, and `.pixrupt`
+round-trip all pick a new effect up from the enum arms alone. Copy the most
+recent effect (`SliceRepeat` is a clean template; `git show` its branch
+merge) and adjust:
+
+- `shaders/<slug>.wgsl` — copy an existing shader; keep the `Uniforms` struct,
+  the three bindings (`0` uniform, `1` texture, `2` sampler), and the
+  fullscreen-triangle `vs_main` verbatim; write only `fs_main`.
+- `src/effects.rs`, in order of appearance in the file:
+  - `<Name>Uniforms` struct: `#[repr(C)]`, `derive(Copy, Clone, Pod,
+    Zeroable)`, **every field `f32`** (specs address fields by f32 slot
+    index), padded to a 16-byte multiple, total size **at most 64 bytes**
+    (`renderer::UNIFORM_BUFFER_SIZE` — one dynamic-offset slice per entry).
+    Field order must match the WGSL `Uniforms` block byte-for-byte. Booleans
+    and choices are f32-encoded (`0.0` / `1.0` / option index).
+  - `impl Default` with tasteful defaults — the defaults are the golden
+    baseline and the first thing a user sees.
+  - `EffectKind` variant + arms in: `CATEGORIES` (picker grouping), `ALL`
+    (bump the array length literal), `label()` (styled id), `subtitle()`
+    (plain name), `shader_source()` (`include_str!`), `default_effect()`,
+    `specs()`.
+  - Spec table in `specs()`: a **named `const`** (`const FOO: &[ParamSpec]`)
+    — a bare `&[...]` of const-fn calls does not promote to `'static`. Mark
+    magnitude params `.scales()` (global multiplier applies); leave counts,
+    levels, positions, toggles unscaled. Override randomize ranges with
+    `.rand(lo, hi)` where the full slider range would be obnoxious.
+  - `Effect` enum variant + arms in `kind()`, `uniform_bytes()`,
+    `uniform_bytes_mut()`.
+  - Optional: `impl CanvasDrag for <Name>Uniforms` + arms in `Effect::drag()`
+    and `Effect::draggable()` if a canvas drag should manipulate it.
+  - The `#[cfg(test)] mod tests` **must stay the last item in the file**
+    (clippy `items_after_test_module`).
+- Golden baseline: `UPDATE_GOLDEN=1 cargo test golden` writes
+  `tests/golden/<slug>.png`. **Every pre-existing baseline must come out
+  byte-identical** — `git status tests/` showing only the new file is the
+  proof the change touched nothing else. Commit the new PNG.
+- `CLAUDE.md`: bump the effect count and extend the shipped list.
+- Verify: `cargo test` (the `specs_match_uniform_layouts` test catches
+  spec/struct drift), `cargo clippy`, `cargo fmt`.
+
+What you do **not** touch: `renderer.rs`, `main.rs`, `project.rs`, the picker,
+undo, serialization. If adding an effect seems to need edits there, stop —
+either it is a map/CPU effect (below) or the design is wrong.
+
+### Recipe: add a map effect (painted texture as input)
+
+For effects that consume the entry's brush-painted R8 texture as data (like
+`w4rpm4p`'s height field) rather than as a compose mask:
+
+- Add the kind to `EffectKind::uses_map()`. That alone routes it: the
+  renderer builds its pipelines on the 4-binding `map_layout` (common three +
+  map at `@binding(3)`) and binds the entry's painted texture — or the 1x1
+  zero map while nothing is painted — into the effect pass, skipping the
+  mask compose.
+- The shader declares `@group(0) @binding(3) var map_tex: texture_2d<f32>;`
+  and must be an exact passthrough when the map is all zero (that invariant
+  is what the `warpmap.png == none.png` baseline check proved).
+- No `main.rs` changes: the brush button, dirty-upload, and id plumbing on
+  every stack entry already feed it.
+
+### Invariants (do not break)
+
+- `main` always builds, clippy-clean, goldens green. Golden regens are a
+  deliberate act: regenerate, then verify pre-existing files are
+  byte-identical before committing.
+- Uniform structs: all-f32, 16-byte-multiple size, <= 64 bytes, WGSL-layout
+  identical. `vec2<f32>` fields sit at 8-byte-aligned offsets.
+- The sampler repeats (cyclic glitch aesthetic) — shaders must **not** clamp
+  sample coordinates.
+- Masks/maps are session-side data keyed by `StackEntry.id` (`0` =
+  unassigned; `main.rs` allocates from `next_id`). They stay **outside** undo
+  history and outside `.pixrupt` schema v1 by design.
+- `.pixrupt` compatibility: spec `key` strings are the serialization schema.
+  Never rename a shipped key or reuse a kind slug; unknown keys are ignored
+  on load, unknown kinds error by name, newer `pixrupt` field refuses.
+- Undo: structural stack edits (add / remove / reorder / toggle / clear) are
+  immediate own steps; param edits coalesce until pointer release
+  (`history_tick` in `main.rs`). New UI that mutates the stack must go
+  through `push_undo` the same way.
+- Styled ids (`bl00mbrn`) are display strings only; Rust enums, slugs, file
+  names, and branch names stay plain ascii.
+
+### Workflow ritual (per branch)
+
+- Cut `<type>/<area>-<slug>` from latest `main`; never commit work to `main`
+  directly (governance files excepted — see `CLAUDE.md`).
+- Append a dated section to the **top** of `REVIEW.md`: short prose paragraph
+  on the why/how, then one unchecked checkbox line per changed file.
+  **ascii punctuation only** in new entries (`--`, `<=`, `->`); the review
+  editor mangles multi-byte characters. `REVIEW.md` is append-only history —
+  never edit committed sections beyond the user checking boxes.
+- Commit with `git commit -s`, imperative subject, staged **by path**. No
+  `Co-Authored-By` trailers.
+- Hand the branch to the user for review, and stop. On their go-ahead: if
+  `REVIEW.md` comes back with hundreds of changed lines, that is the
+  known editor re-encode — restore it (`git checkout -- REVIEW.md`) and
+  re-apply only the new section's `[ ]` -> `[x]` with `sed` by line range.
+  Then `git merge --no-ff` into `main`, delete the branch, re-run tests +
+  clippy on `main`.
+- The user pushes from their own terminal (the session has no ssh-agent) and
+  approves any new dependency or network operation **before** it happens.
+- Phase complete = release: `chore/meta-release-v0-x` branch, `Cargo.toml`
+  bump (patch = effects, minor = architecture), one-line `CHANGELOG.md`
+  entry, `CLAUDE.md` status refresh, merge, annotated tag `v0.x.0` on the
+  merge commit.
 
 ---
 
@@ -110,7 +267,7 @@ the first cluster of cheap shader effects.
   - **`w4rp`** (Warp) — radial-falloff UV displacement at a clicked point
     (brush-driven accumulation in v0.5).
 
-## v0.3.x — Golden-image harness + toolchain pin — **pre-keystone safety net**
+## v0.3.x — Golden-image harness + toolchain pin — **SHIPPED**
 
 **Goal:** prove refactors are behavior-preserving *before* the v0.4 rewrite
 touches every effect. Until this exists, "nothing broke" is a hope, not a
@@ -130,7 +287,7 @@ checkable claim.
     deliberate, reviewed act.
   - Runs on lavapipe (the dev laptop's software Vulkan), so CI-friendly.
 
-## v0.4 — Effect-chain pipeline + undo/redo — **KEYSTONE**
+## v0.4 — Effect-chain pipeline + undo/redo — **SHIPPED** (keystone)
 
 **Goal:** the unlock. Until this exists, every later effect is a one-off.
 
@@ -159,7 +316,7 @@ checkable claim.
   **`thrsh`** (Threshold — 1-bit luma cut). Remaining v0.4 work is the
   stack / undo / project-file architecture itself.
 
-## v0.5 — Brush-mask system + painted effects
+## v0.5 — Brush-mask system + painted effects — **SHIPPED**
 
 **Goal:** the painted half of the interaction model.
 
@@ -170,6 +327,13 @@ checkable claim.
   accumulated **`w4rp`** (Warp — "warp map" texture), **`sl1c3rpt`** (Slice Repeat —
   sample a 1-D slice and stretch along the drag vector), painted **`1nvrt`** /
   **`chnl$hft`**.
+- **As built:** masking became a generic compose pass (`shaders/mask_mix.wgsl`,
+  `out = mix(prev, effected, mask)`) instead of per-shader mask code, so
+  *every* effect is maskable with zero WGSL changes — "painted `1nvrt` /
+  `chnl$hft`" fell out for free. The accumulated warp shipped as **`w4rpm4p`**:
+  the painted texture consumed as a height field via the map-effect path
+  (`EffectKind::uses_map()`), displacing UVs along the paint's gradient.
+  Brush engine is CPU-side (`src/brush.rs`), masks capped at 1024 long edge.
 
 ## v0.6 — Pixel sort + analog pack (CPU-effect support)
 
@@ -178,6 +342,48 @@ checkable claim.
 - **Architecture:** add **CPU-effect support** — an effect may declare itself
   CPU-side, in which case the orchestrator does `read_texture → CPU work →
   write_texture`. Opt-in so GPU throughput is preserved for shader effects.
+- **Design sketch (the part to get right before writing any effect):**
+  - Declare it like the map path: `EffectKind::is_cpu()`, a `matches!` next to
+    `uses_map()`. Everything else keys off that one predicate.
+  - `encode_stack` currently encodes all passes into one encoder with no
+    submit in between. A CPU entry **splits the stack**: submit the GPU passes
+    up to entry `i`, `copy_texture_to_buffer` the intermediate, map + block
+    (`device.poll(Maintain::Wait)` — the same readback `render_to_rgba`
+    already does for export), run the CPU function, `write_texture` the result
+    back into the next intermediate, then continue encoding. Factor the
+    256-byte row-padding pack/unpack out of `render_to_rgba` into a helper and
+    use it on both sides; it is the one fiddly bit.
+  - The ping/pong/tmp intermediates need `COPY_SRC | COPY_DST` added to their
+    usage flags in `upload_texture`.
+  - **Cache or it will be unusable.** A blocking readback + a sort of a 4K
+    image cannot run per frame. A CPU entry's output is a pure function of
+    (input pixels, uniform bytes), so cache the produced texture keyed by
+    entry id and invalidate on a hash of the entry's uniform bytes plus a
+    source generation counter. The natural recompute cadence is the one undo
+    already uses — the parameter drag settles, then the work runs once. Note
+    `render_to_rgba` takes `&self`; the cache needs `&mut self` or interior
+    mutability, so decide that before spreading the signature around.
+  - Later refinement (own branch, not the first one): move the CPU work to a
+    worker thread and keep showing the last cached texture while it runs.
+    Start synchronous — correctness first, and the export path is synchronous
+    anyway.
+  - CPU effects live in a new `src/cpu.rs`: pure `fn(&mut [u8], w, h,
+    &Uniforms)` functions, no GPU and no UI types, unit-testable like
+    `brush.rs`. `effects.rs` still owns their uniform structs and specs, so
+    the recipe above applies unchanged.
+  - `rayon` is a **new dependency** — ask the user before adding it. Not
+    needed for a first correct pass; single-threaded pixel sort on a
+    preview-sized image is fine.
+  - Goldens cover CPU effects for free (the harness goes through
+    `render_to_rgba`), which is exactly why the readback split belongs in the
+    shared path rather than in the egui callback.
+- **Suggested branch order:** `refactor/renderer-cpu-stage` (the hook alone,
+  `is_cpu()` false for every kind, all goldens byte-identical — a no-op change
+  the harness can prove) -> `feat/effects-pixel-sort` (`pxlsrt`, first CPU
+  effect) -> one branch per GPU effect below. `m0sh` / `chnlsmr` additionally
+  want an effect to run its own pipeline N times; if so, land that as a small
+  `refactor/renderer-iterative-passes` branch (an `EffectKind::passes()`
+  count the stack loop honours) before the effects that need it.
 - **Effects:**
   - **`pxlsrt`** (Pixel Sort) (CPU, `rayon` per row/column) — find runs of pixels
     above/below a brightness/saturation/hue threshold, sort each run by a chosen
@@ -203,6 +409,17 @@ checkable claim.
 
 - **Architecture:** add a render-target type per effect (`Texture2D` vs
   `Mesh3D`); 3D effects request a depth buffer, allocated only on demand.
+- **Design sketch:** the third and last architectural gate. A `Mesh3D` entry
+  breaks two current assumptions: it needs a **vertex shader that is not the
+  fullscreen triangle** (so `build_pipeline` grows a vertex-layout parameter
+  and the primitive topology stops being the default triangle list) and a
+  **depth attachment** on its pass. Keep both opt-in per kind, exactly like
+  `uses_map()`, so the 2D path's descriptors are untouched — the goldens for
+  every existing effect must stay byte-identical across this branch. The
+  camera (orbit + zoom) is per-entry state that belongs in the uniform struct,
+  driven through the existing `CanvasDrag` trait; a 3D entry still reads its
+  input intermediate and writes the next one, so it composes with the stack
+  and with masks like anything else.
 - **Effects:** **`zmap`** (heightfield 3D) — a shared vertex+fragment shader pair
   parameterized by render mode (**`lnz`** lines / **`grd`** mesh-grid / **`d0tz`**
   point-cloud / **`sld`** solid-extrusion); the image is a
@@ -214,6 +431,17 @@ checkable claim.
 
 **Goal:** the color/geometry pass, plus the print-shop / texture family.
 
+- **Two prerequisites to land first, each its own small branch:**
+  - **A colour param kind.** `ParamKind` has no `Color` variant yet, and
+    `lut` / `hlft` upgrades / `d$trss` all need one. It has to stay f32-slot
+    addressed (three or four consecutive slots), keep `.pixrupt`
+    round-tripping through spec keys, and pick a sane randomize behaviour.
+    Do it as `refactor/effects-color-param` with an existing effect converted
+    as the proof, not inside a new effect's branch.
+  - **A blank-canvas source.** `c4m0` is the first **generator** — it needs no
+    input image, so `main.rs` needs a "new canvas" option (size + fill colour)
+    alongside image load, and the golden harness needs a case for it. Until
+    that lands, generators cannot ship.
 - **Effects:**
   - **`lut`** (Gradient Map) — luma-indexed 1-D LUT; two-color custom + preset
     gradients (incl. **chrome / gold / steel** multi-stop ramps — the classic
@@ -320,25 +548,28 @@ checkable claim.
 ## Dependency graph
 
 ```
-v0.1 (current)
-   └── v0.2 (effect trait + channel/color)
-         └── v0.3 (distortion shaders)
-               └── v0.3.x (GOLDEN HARNESS + toolchain pin)  ← safety net
-                     └── v0.4 (PIPELINE + UNDO + PARAM SPECS + PROJECT FILE)  ← keystone
-                           ├── v0.5 (brush mask)
-                           │     └── v0.6 (pixel sort + analog + grain/motion blur) [CPU-effect support]
-                           │           └── v0.10 (byte corruption + ASCII) [CPU]
-                           ├── v0.7 (3D heightfield) [depth buffer]
-                           ├── v0.8 (gradient / subpixel / edges / fill + print & texture pack)
-                           └── v0.9 (text + collage + presets) [needs v0.7, v0.8]
-                                       └── v0.11 (aesthetic packs)
-                                             └── v1.0 (polish + packaging)
+v0.1 .. v0.3 (effect trait, channel/color, distortion)            SHIPPED
+   └── v0.3.x (GOLDEN HARNESS + toolchain pin)  ← safety net      SHIPPED
+         └── v0.4 (PIPELINE + UNDO + PARAM SPECS + PROJECT FILE)  SHIPPED
+               ├── v0.5 (brush mask + map effects)                SHIPPED
+               │     └── v0.6 (pixel sort + analog pack)  ← next  [CPU-effect support]
+               │           └── v0.10 (byte corruption + ASCII) [CPU]
+               ├── v0.7 (3D heightfield) [depth buffer + non-fullscreen vertex stage]
+               ├── v0.8 (gradient / subpixel / edges / fill + print & texture pack)
+               │         [colour param kind + blank-canvas source]
+               └── v0.9 (text + collage + presets) [needs v0.7, v0.8]
+                           └── v0.11 (aesthetic packs)
+                                 └── v1.0 (polish + packaging)
 ```
 
-The hard dependency is **v0.4 before v0.5+**, with the golden harness landing
-first so the v0.4 refactor is provably behavior-preserving. The CPU-effect hook
-(v0.6) and the depth-buffer support (v0.7) are the other two architectural
-gates.
+Three architectural gates were planned; one remains unbuilt in each of the
+next two phases. **v0.4 before v0.5+** is done (the golden harness landed
+first, which is what made both big refactors provably behaviour-preserving).
+Still ahead: the **CPU-effect hook** (v0.6) and **depth-buffer / mesh support**
+(v0.7), plus two smaller prerequisites inside v0.8 (a colour param kind and a
+blank-canvas source). Land each gate as its own branch, with the goldens
+unchanged, *before* the effects that need it — that ordering is the reason the
+per-effect branches have stayed mechanical.
 
 ## Explicitly out of scope (through v1.0)
 

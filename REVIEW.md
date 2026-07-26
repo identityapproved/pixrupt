@@ -6,6 +6,12 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-26 -- roadmap handoff expansion (branch `docs/meta-handoff`)
+
+Docs-only. Makes `ROADMAP.md` self-sufficient so any future session (or a less capable model) can continue in the same architecture without re-deriving conventions from the diff history. New "Implementation playbook" section: a codebase map (seven files, what each may know about, and the layering rule that renderer.rs never matches on an effect while effects.rs never touches wgpu), a step-by-step recipe for adding a single-pass GPU effect (every dispatch point in order, the all-f32 / <= 64 byte uniform rules, named-const spec tables, the byte-identical-baselines proof, and the explicit list of files NOT to touch), a recipe for map effects, the hard invariants, how to slice a phase into branches, and the per-branch workflow ritual (REVIEW.md ascii-only, commit -s, review gate, mojibake recovery, user-side push, release/tag steps). Status refreshed to v0.5.0 shipped with an as-built note on v0.5 (compose pass generalized masking; accumulated warp shipped as the `w4rpm4p` map path). Forward phases gained the design work needed before code: v0.6 CPU-effect hook (stack splitting at CPU entries, blocking readback reuse, the caching requirement, src/cpu.rs placement, rayon needs approval, suggested branch order), v0.7 3D gate (non-fullscreen vertex stage + opt-in depth attachment), v0.8 prerequisites (a colour ParamKind and a blank-canvas source for generators). Dependency graph redrawn to show shipped vs remaining gates.
+
+- [ ] [`ROADMAP.md`](ROADMAP.md) -- playbook (codebase map, effect recipes, invariants, branch slicing, workflow ritual), current-state refresh, v0.5 as-built note, phase markers, v0.6/v0.7/v0.8 design sketches, redrawn dependency graph.
+
 ## 2026-07-26 -- release v0.5.0 (branch `chore/meta-release-v0-5`)
 
 v0.5 complete; per release discipline: version bump, one-line changelog entry, status refresh, annotated tag `v0.5.0` on the merge.
