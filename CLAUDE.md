@@ -39,7 +39,7 @@ The v0.4 keystone is **complete** (tagged `v0.4.0`): declarative param specs (`e
 
 The v0.5 brush-mask phase is **complete** (tagged `v0.5.0`): masking is a generic compose pass (`shaders/mask_mix.wgsl`, `out = mix(prev, effected, mask)`) so every effect is maskable with zero WGSL changes; per-entry R8 masks keyed by stable `StackEntry.id`, painted by a CPU brush (`src/brush.rs`: hardness core + smoothstep falloff, flow, erase, gap-free strokes, 1024 long-edge cap); per-entry brush/fill/empty/off controls and canvas paint routing in `main.rs`; masks live app-side for the session (outside undo and `.pixrupt` v1 by design). Map effects (`EffectKind::uses_map()`) consume the same painted texture inside the effect pass via a 4-binding pipeline layout instead of composing. New effects: `bl00mbrn`, `sl1c3rpt` (drag-interactive), `w4rpm4p`; painted `1nvrt`/`chnl$hft` come free via generic masking.
 
-**Next:** v0.6 — pixel sort + analog pack (see `ROADMAP.md`): CPU-effect support (`read_texture → CPU work → write_texture`, opt-in per kind), then `pxlsrt` (CPU), `t4p3`, `m0sh`, `chnlsmr`, `1ntrf3rns`, `gr41n`, `m0blur`.
+**Next:** v0.6 — pixel sort + analog pack (see `ROADMAP.md`): compute-pass support (`EffectKind::is_compute()`, storage-texture dispatch in the same encoder — no readback, no CPU stage), then `pxlsrt` (compute), `t4p3`, `m0sh`, `chnlsmr`, `1ntrf3rns`, `gr41n`, `m0blur`. Image processing stays fully GPU; the only planned CPU stage is v0.10 byte corruption, which needs real JPEG/PNG codecs.
 
 Dev-machine note: the build laptop (Bay Trail Atom, Void) has no usable hardware Vulkan and wgpu's GL backend is broken on its driver, so it runs on Mesa lavapipe software Vulkan (`mesa-vulkan-lavapipe`). See project memory `gpu-backend-bay-trail`.
 

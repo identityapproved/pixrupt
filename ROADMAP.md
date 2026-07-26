@@ -23,9 +23,14 @@ keep the architecture intact.
 
 ## Design principles
 
-- **Shader-first.** Most effects are a single WGSL fragment shader on the wgpu
-  canvas. Only a handful (pixel sort, byte-level corruption, ASCII/emoji
-  mosaic, datamosh-style smear) need CPU-side buffer work.
+- **GPU-only image processing.** Every effect runs on the GPU. Most are a
+  single WGSL fragment shader on the wgpu canvas; the few that are awkward as
+  a fragment pass (pixel sort, flood fill) become **compute** shaders in the
+  same pipeline — still one execution model, still no readback. The single
+  exception is byte-level corruption (v0.10), which has to run an actual
+  JPEG/PNG codec and therefore cannot be a shader at all. CPU code otherwise
+  exists only for *authoring input* — the brush turning mouse drags into mask
+  texels (`src/brush.rs`) — never for pixels in the effect chain.
 - **Build the effect-stack pipeline early.** A multi-effect, reorderable,
   non-destructive stack is the keystone — every later effect plugs into it.
   Adding it after a pile of one-off effects means rewriting them.
@@ -62,7 +67,7 @@ randomize + `.pixrupt` serialization, snapshot undo/redo, the golden-image
 regression harness, the brush-mask system (generic compose pass + CPU brush +
 map effects), and 21 effects across four categories. `CLAUDE.md` carries the
 detailed per-phase status; `CHANGELOG.md` the tag history. The next phase is
-**v0.6** (CPU-effect support + pixel sort / analog pack).
+**v0.6** (compute-pass support + pixel sort / analog pack).
 
 ## Implementation playbook
 
@@ -160,7 +165,7 @@ merge) and adjust:
 
 What you do **not** touch: `renderer.rs`, `main.rs`, `project.rs`, the picker,
 undo, serialization. If adding an effect seems to need edits there, stop —
-either it is a map/CPU effect (below) or the design is wrong.
+either it is a map or compute effect (below) or the design is wrong.
 
 ### Recipe: add a map effect (painted texture as input)
 
@@ -312,7 +317,8 @@ checkable claim.
     effect list + uniforms + canvas size).
 - **Effects — SHIPPED EARLY** (landed as single-pass effects before the stack):
   **`crt`** (Scanlines / CRT), **`hlft`** (Halftone — Bayer + dot-screen),
-  **`dthr`** (Dither — ordered Bayer; error-diffusion is CPU, see v0.6),
+  **`dthr`** (Dither — ordered Bayer; error-diffusion is serial and stays
+  unshipped until it can be a compute pass, see v0.6),
   **`thrsh`** (Threshold — 1-bit luma cut). Remaining v0.4 work is the
   stack / undo / project-file architecture itself.
 
@@ -335,57 +341,58 @@ checkable claim.
   (`EffectKind::uses_map()`), displacing UVs along the paint's gradient.
   Brush engine is CPU-side (`src/brush.rs`), masks capped at 1024 long edge.
 
-## v0.6 — Pixel sort + analog pack (CPU-effect support)
+## v0.6 — Pixel sort + analog pack (compute-pass support)
 
 **Goal:** the most-requested glitch-art effect plus the analog-tape family.
 
-- **Architecture:** add **CPU-effect support** — an effect may declare itself
-  CPU-side, in which case the orchestrator does `read_texture → CPU work →
-  write_texture`. Opt-in so GPU throughput is preserved for shader effects.
+- **Architecture:** add **compute-pass support** — an effect may declare itself
+  compute-side, in which case the stack dispatches a compute pipeline over a
+  storage texture instead of drawing a fullscreen triangle. Opt-in per kind;
+  the fragment path is untouched.
+- **Why compute and not CPU:** pixel sort is the only v0.6 effect that does not
+  fit a fragment shader, because a fragment shader cannot write a whole run of
+  pixels from one invocation. That is a *parallelism* mismatch, not a reason to
+  leave the GPU. Going through the CPU would mean a blocking readback, a
+  cache-and-invalidate layer, an upload back, and eventually a worker thread —
+  a large amount of machinery to make something slower. A compute pass stays in
+  the same encoder, same submit, no readback, and reuses everything the stack
+  already does.
 - **Design sketch (the part to get right before writing any effect):**
-  - Declare it like the map path: `EffectKind::is_cpu()`, a `matches!` next to
-    `uses_map()`. Everything else keys off that one predicate.
-  - `encode_stack` currently encodes all passes into one encoder with no
-    submit in between. A CPU entry **splits the stack**: submit the GPU passes
-    up to entry `i`, `copy_texture_to_buffer` the intermediate, map + block
-    (`device.poll(Maintain::Wait)` — the same readback `render_to_rgba`
-    already does for export), run the CPU function, `write_texture` the result
-    back into the next intermediate, then continue encoding. Factor the
-    256-byte row-padding pack/unpack out of `render_to_rgba` into a helper and
-    use it on both sides; it is the one fiddly bit.
-  - The ping/pong/tmp intermediates need `COPY_SRC | COPY_DST` added to their
-    usage flags in `upload_texture`.
-  - **Cache or it will be unusable.** A blocking readback + a sort of a 4K
-    image cannot run per frame. A CPU entry's output is a pure function of
-    (input pixels, uniform bytes), so cache the produced texture keyed by
-    entry id and invalidate on a hash of the entry's uniform bytes plus a
-    source generation counter. The natural recompute cadence is the one undo
-    already uses — the parameter drag settles, then the work runs once. Note
-    `render_to_rgba` takes `&self`; the cache needs `&mut self` or interior
-    mutability, so decide that before spreading the signature around.
-  - Later refinement (own branch, not the first one): move the CPU work to a
-    worker thread and keep showing the last cached texture while it runs.
-    Start synchronous — correctness first, and the export path is synchronous
-    anyway.
-  - CPU effects live in a new `src/cpu.rs`: pure `fn(&mut [u8], w, h,
-    &Uniforms)` functions, no GPU and no UI types, unit-testable like
-    `brush.rs`. `effects.rs` still owns their uniform structs and specs, so
-    the recipe above applies unchanged.
-  - `rayon` is a **new dependency** — ask the user before adding it. Not
-    needed for a first correct pass; single-threaded pixel sort on a
-    preview-sized image is fine.
-  - Goldens cover CPU effects for free (the harness goes through
-    `render_to_rgba`), which is exactly why the readback split belongs in the
-    shared path rather than in the egui callback.
-- **Suggested branch order:** `refactor/renderer-cpu-stage` (the hook alone,
-  `is_cpu()` false for every kind, all goldens byte-identical — a no-op change
-  the harness can prove) -> `feat/effects-pixel-sort` (`pxlsrt`, first CPU
-  effect) -> one branch per GPU effect below. `m0sh` / `chnlsmr` additionally
-  want an effect to run its own pipeline N times; if so, land that as a small
-  `refactor/renderer-iterative-passes` branch (an `EffectKind::passes()`
-  count the stack loop honours) before the effects that need it.
+  - Declare it like the map path: `EffectKind::is_compute()`, a `matches!` next
+    to `uses_map()`. Everything else keys off that one predicate.
+  - Compute entries need `STORAGE_BINDING` added to the intermediates' usage
+    flags in `upload_texture`, and a storage-texture bind-group layout
+    (`texture_storage_2d<rgba8unorm, write>` for the output, a sampled texture
+    for the input) alongside the existing effect layout.
+  - `encode_stack` grows a branch: `begin_compute_pass` +
+    `dispatch_workgroups(w.div_ceil(gx), h.div_ceil(gy), 1)` instead of
+    `begin_render_pass` + `draw`. Same input/output intermediates, same
+    ping-pong parity, same uniform slice with its dynamic offset — so masking
+    and chaining keep working unchanged.
+  - Storage textures cannot be sRGB. The intermediates are `Rgba8UnormSrgb`
+    today; a compute entry either writes through an `Rgba8Unorm` view of the
+    same texture (add it to `view_formats`) and does the sRGB transfer in the
+    shader, or the intermediates move to linear with the conversion at the
+    final resample. Decide this **on the architecture branch** — it is the one
+    thing that can silently shift every existing golden.
+  - **`pxlsrt` shape:** one invocation per row (or column), looping the row
+    serially — dispatch `height / 64` workgroups of 64. Runs are
+    threshold-bounded and short, so an insertion sort per run is fine; no
+    bitonic machinery. Sorting in place needs the row readable and writable,
+    so either use a storage buffer for the working row or ping-pong through
+    `tmp`.
+  - Goldens cover compute effects for free — same `render_to_rgba` path, since
+    the dispatch is just another entry in the encoder.
+- **Suggested branch order:** `refactor/renderer-compute-stage` (the hook
+  alone, `is_compute()` false for every kind, all goldens byte-identical — a
+  no-op change the harness can prove, including the sRGB decision above) ->
+  `feat/effects-pixel-sort` (`pxlsrt`, first compute effect) -> one branch per
+  fragment effect below. `m0sh` / `chnlsmr` additionally want an effect to run
+  its own pipeline N times; if so, land that as a small
+  `refactor/renderer-iterative-passes` branch (an `EffectKind::passes()` count
+  the stack loop honours) before the effects that need it.
 - **Effects:**
-  - **`pxlsrt`** (Pixel Sort) (CPU, `rayon` per row/column) — find runs of pixels
+  - **`pxlsrt`** (Pixel Sort) (compute, one invocation per row/column) — find runs of pixels
     above/below a brightness/saturation/hue threshold, sort each run by a chosen
     key. Threshold modes: by light, dark, bright-run, dark-run. Uniforms:
     direction, key, threshold, min/max run length.
@@ -450,8 +457,10 @@ checkable claim.
     an RGB-stripe / triad mask; multiple stripe modes.
   - **`outln`** (Edge Detect) — Sobel/Scharr; colorize by edge angle or a single
     color; invert toggle.
-  - **`fl00d`** (Flood Gradient Fill) (CPU) — click to seed, tolerance slider,
-    replace the region with a vertical two-color gradient.
+  - **`fl00d`** (Flood Gradient Fill) (compute, iterative) — click to seed,
+    tolerance slider, replace the region with a vertical two-color gradient.
+    The region grows by ping-ponging a dilation pass until it stops changing
+    (bounded iteration count), rather than a CPU queue walk.
   - **`h3u$hft`** (Hue Rotate) — slider-driven HSV rotation.
   - **`prsm`** (Reflective Polygon Overlay) — draggable/resizable polygon that
     samples the image with a slight normal-map warp; background darken/solid-fill
@@ -488,12 +497,24 @@ checkable claim.
   of effects by category (Channel / Distortion / Analog / 3D / Color /
   Halftone-Dither / Painted), with an alphabetical toggle.
 
-## v0.10 — Data-corruption family (CPU, intentionally late)
+## v0.10 — Data-corruption family (the one CPU phase, intentionally late)
 
 **Goal:** authentic byte-level corruption — tedious to do well, so last.
 
-- **Effects (all CPU, via the v0.6 hook; cache the encode/decode round-trip and
-  debounce on a worker thread):**
+**This is the only phase that leaves the GPU, and only because it must:** these
+effects run a real JPEG/PNG codec over the encoded byte stream, which no shader
+can do. That is why it sits last — the readback / cache / worker-thread
+machinery a CPU stage needs is built once, here, for the effects that genuinely
+require it, instead of being imposed on the whole pipeline in v0.6. Expect a
+`refactor/renderer-cpu-stage` branch (stack split at a CPU entry, blocking
+readback reusing the export path's row-padding handling, result cached and
+invalidated on a hash of the entry's uniforms plus a source generation counter)
+before the first effect below, and a `src/cpu.rs` of pure
+`fn(&mut [u8], w, h, &Uniforms)` functions — no GPU, no UI types, unit-testable
+like `brush.rs`.
+
+- **Effects (all CPU; cache the encode/decode round-trip and debounce on a
+  worker thread):**
   - **`jpgx`** (JPEG corruption) — re-encode the canvas, bit-flip/byte-shift random
     non-header bytes (respect segment markers to keep a "valid-invalid" file),
     decode back. Presets: block bleed, chroma smear, macroblock drift.
@@ -534,7 +555,8 @@ checkable claim.
 
 ## Beyond 1.0 (still image, still open-source-aligned)
 
-- **v1.1** — GPU pixel sort (compute-shader port of the v0.6 CPU path).
+- **v1.1** — pixel-sort refinements (multi-key sorts, angled sort axes) on the
+  v0.6 compute path.
 - **v1.2** — non-destructive adjustment layers (each layer is its own stack).
 - **v1.3** — selection tools (rectangle, lasso, color magic-wand); effects can be
   selection-limited as well as mask-limited.
@@ -552,8 +574,8 @@ v0.1 .. v0.3 (effect trait, channel/color, distortion)            SHIPPED
    └── v0.3.x (GOLDEN HARNESS + toolchain pin)  ← safety net      SHIPPED
          └── v0.4 (PIPELINE + UNDO + PARAM SPECS + PROJECT FILE)  SHIPPED
                ├── v0.5 (brush mask + map effects)                SHIPPED
-               │     └── v0.6 (pixel sort + analog pack)  ← next  [CPU-effect support]
-               │           └── v0.10 (byte corruption + ASCII) [CPU]
+               │     └── v0.6 (pixel sort + analog pack)  ← next  [compute-pass support]
+               │           └── v0.10 (byte corruption + ASCII) [CPU stage - codecs only]
                ├── v0.7 (3D heightfield) [depth buffer + non-fullscreen vertex stage]
                ├── v0.8 (gradient / subpixel / edges / fill + print & texture pack)
                │         [colour param kind + blank-canvas source]
@@ -565,7 +587,7 @@ v0.1 .. v0.3 (effect trait, channel/color, distortion)            SHIPPED
 Three architectural gates were planned; one remains unbuilt in each of the
 next two phases. **v0.4 before v0.5+** is done (the golden harness landed
 first, which is what made both big refactors provably behaviour-preserving).
-Still ahead: the **CPU-effect hook** (v0.6) and **depth-buffer / mesh support**
+Still ahead: **compute-pass support** (v0.6) and **depth-buffer / mesh support**
 (v0.7), plus two smaller prerequisites inside v0.8 (a colour param kind and a
 blank-canvas source). Land each gate as its own branch, with the goldens
 unchanged, *before* the effects that need it — that ordering is the reason the
