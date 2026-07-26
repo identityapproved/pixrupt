@@ -2,6 +2,10 @@
 
 One line per tagged phase; see "Release discipline" in [ROADMAP.md](ROADMAP.md).
 
+## 0.5.0 - 2026-07-26
+
+Brush-mask system: per-entry R8 masks painted by mouse (generic compose pass, every effect maskable), CPU brush with hardness/flow/erase, map effects consuming paint as a warp height field; new effects `bl00mbrn`, `sl1c3rpt`, `w4rpm4p`.
+
 ## 0.4.0 - 2026-07-25
 
 The keystone: multi-effect stack pipeline (ping-pong render, reorderable, per-entry enable), undo/redo (coalesced param drags), declarative param specs (generated UI + serialization schema), `.pixrupt` project files, plus the pre-keystone safety net (golden-image harness, toolchain pin).
