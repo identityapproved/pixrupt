@@ -10,10 +10,10 @@ the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
 Fourth v0.5 branch: `sl1c3rpt` (slice repeat), second of the painted-effect trio. Freezes a 1-pixel slice (column or row at `position`) and stretches it across the signed span `position .. position + extent` -- the window-smear glitch; the far edge of the span is a hard cut, the rest of the image untouched. Drag-interactive (`CanvasDrag`): the along-axis drag component grows/shrinks the smear (the roadmap's "stretch along the drag vector"), the cross-axis component slides the frozen slice. Params: axis choice (Vertical/Horizontal), position (0..1), extent (-1..1, scales, rand -0.5..0.5). Lives under "distortion". Golden regen added only `slicerepeat.png`, all existing baselines byte-identical.
 
-- [ ] [`shaders/slicerepeat.wgsl`](shaders/slicerepeat.wgsl) -- new shader: clamp span coordinate to the frozen slice, single sample.
-- [ ] [`src/effects.rs`](src/effects.rs) -- `SliceRepeatUniforms` (axis/position/extent, one vec4) + `CanvasDrag` impl, `EffectKind::SliceRepeat` + all match arms, `ALL` 20 -> 21, spec table `SLICE_REPEAT`, "distortion" category entry, drag/draggable dispatch.
-- [ ] [`tests/golden/slicerepeat.png`](tests/golden/slicerepeat.png) -- new baseline (defaults on the fixture).
-- [ ] [`CLAUDE.md`](CLAUDE.md) -- effect count 19 -> 20, `sl1c3rpt` added to the shipped list.
+- [x] [`shaders/slicerepeat.wgsl`](shaders/slicerepeat.wgsl) -- new shader: clamp span coordinate to the frozen slice, single sample.
+- [x] [`src/effects.rs`](src/effects.rs) -- `SliceRepeatUniforms` (axis/position/extent, one vec4) + `CanvasDrag` impl, `EffectKind::SliceRepeat` + all match arms, `ALL` 20 -> 21, spec table `SLICE_REPEAT`, "distortion" category entry, drag/draggable dispatch.
+- [x] [`tests/golden/slicerepeat.png`](tests/golden/slicerepeat.png) -- new baseline (defaults on the fixture).
+- [x] [`CLAUDE.md`](CLAUDE.md) -- effect count 19 -> 20, `sl1c3rpt` added to the shipped list.
 
 ## 2026-07-26 -- bloom burn effect (branch `feat/effects-bloomburn`)
 
