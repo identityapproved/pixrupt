@@ -6,6 +6,15 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-25 -- brush painting (branch `feat/ui-brush-painting`)
+
+Second v0.5 branch: the painted half of the interaction model. New `src/brush.rs`: CPU brush (radius in mask texels, hardness core + smoothstep falloff, flow, erase) stamping dabs along drag segments (quarter-radius spacing, no gaps) into per-entry R8 masks capped at 1024 long edge (~1 MB uploads, soft masks don't need image res). Stack panel: per-entry "brush" toggle (creates an all-zero mask -- effect hidden until painted in), fill / empty / off buttons, brush sliders while painting. Canvas: brush mode reroutes clicks+drags to painting (crosshair cursor); normal randomize/drag routing untouched otherwise. Masks live app-side keyed by `StackEntry.id` for the whole session (undo can resurrect an entry, mask intact); dirty masks upload once per change, and masks returning to the live set (undo resurrect / eye re-enable) re-dirty so the renderer re-uploads what it pruned. New image load clears masks (painted against old geometry). Masks stay outside undo history and `.pixrupt` v1 by design.
+
+- [x] [`src/brush.rs`](src/brush.rs) -- new module: `Mask`, `Brush`, `mask_size` cap, dab/stroke math; tests for cap, dab shape/erase/clipping, gap-free strokes.
+- [x] [`src/main.rs`](src/main.rs) -- mask/brush/painting/next_id/prev_mask_ids/stroke_last state; picker assigns entry ids; `mask_controls_ui` per entry; canvas paint routing; `drain_mask_uploads` (dirty + resurrect); `active_stack` carries mask ids; image load clears masks; project load assigns fresh ids; test `active_stack_carries_mask_ids`.
+- [x] [`src/effects.rs`](src/effects.rs) -- `labeled_slider` widened to pub(crate) (brush sliders share the look); `id` allow(dead_code) dropped.
+- [x] [`src/renderer.rs`](src/renderer.rs) -- `EffectInstance::unmasked` marked test-only-use.
+
 ## 2026-07-25 -- renderer mask compose (branch `refactor/renderer-mask-compose`)
 
 First v0.5 branch: mask plumbing in the renderer. Masking is a generic compose pass (`out = mix(prev, effected, mask)`, `shaders/mask_mix.wgsl`) rather than per-shader mask code -- every effect, present and future, is maskable without touching its WGSL. A masked entry renders in two passes: effect into a new third scratch intermediate (`tmp`), then the compose blend into the normal ping/pong output, so chain parity is unchanged. Masks are R8 textures keyed by a new stable `StackEntry.id` (survives reorders; side data stays out of the Copy struct), cached renderer-side with three prebuilt compose bind groups (source/ping/pong inputs), rebuilt on image upload, pruned when entries drop their ids. The stack API moves from `Vec<Effect>` to `EffectInstance { effect, mask: Option<u64> }`; the app passes unmasked instances until the brush branch. All 21 existing goldens pass unchanged; new `masked_invert` golden (half-mask -> invert on exactly one side) covers the compose path; `mask_mix.wgsl` joined shader validation.

@@ -991,8 +991,6 @@ pub struct StackEntry {
     /// Stable identity that survives reorders — keys per-entry side data that
     /// lives outside this Copy struct (the painted mask). `0` = unassigned
     /// (entries that never got side data); the app allocates real ids.
-    /// Unread until the brush-painting branch wires masks to entries.
-    #[allow(dead_code)]
     pub id: u64,
 }
 
@@ -1262,7 +1260,8 @@ impl Effect {
 /// right of the track, which overruns the fixed-width control panel for longer
 /// labels (e.g. "Angle (rad)", "Displacement") and spills into the canvas.
 /// Putting the label on its own line removes that horizontal contention.
-fn labeled_slider(
+/// `pub(crate)`: the brush controls in `main` share the same look.
+pub(crate) fn labeled_slider(
     ui: &mut egui::Ui,
     value: &mut f32,
     range: std::ops::RangeInclusive<f32>,

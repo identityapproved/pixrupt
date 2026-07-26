@@ -26,6 +26,9 @@ pub struct EffectInstance {
 }
 
 impl EffectInstance {
+    /// Only the golden harness builds unmasked instances directly now, so
+    /// the non-test build sees this as dead.
+    #[allow(dead_code)]
     pub fn unmasked(effect: Effect) -> Self {
         Self { effect, mask: None }
     }
