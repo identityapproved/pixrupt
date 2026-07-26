@@ -540,6 +540,42 @@ impl Default for BloomBurnUniforms {
     }
 }
 
+/// `sl1c3rpt` — slice repeat. 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct SliceRepeatUniforms {
+    /// `0.0` = vertical slice (a column, stretched horizontally), `1.0` =
+    /// horizontal slice (a row, stretched vertically). f32-encoded choice.
+    pub axis: f32,
+    /// Where the frozen slice sits along the stretch axis (UV, 0..1).
+    pub position: f32,
+    /// Signed stretch span: the slice fills `position .. position + extent`.
+    pub extent: f32,
+    pub _pad: f32,
+}
+
+impl Default for SliceRepeatUniforms {
+    fn default() -> Self {
+        Self {
+            axis: 0.0,
+            position: 0.5,
+            extent: 0.25,
+            _pad: 0.0,
+        }
+    }
+}
+
+impl CanvasDrag for SliceRepeatUniforms {
+    /// Dragging along the stretch axis grows/shrinks the smear (the roadmap's
+    /// "stretch along the drag vector"); the cross-axis component slides the
+    /// frozen slice itself.
+    fn drag(&mut self, du: f32, dv: f32) {
+        let (along, across) = if self.axis < 0.5 { (du, dv) } else { (dv, du) };
+        self.extent = (self.extent + along).clamp(-1.0, 1.0);
+        self.position = (self.position + across).clamp(0.0, 1.0);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Declarative parameter specs.
 // ---------------------------------------------------------------------------
@@ -713,6 +749,7 @@ pub enum EffectKind {
     Crt,
     Halftone,
     BloomBurn,
+    SliceRepeat,
 }
 
 impl EffectKind {
@@ -746,6 +783,7 @@ impl EffectKind {
                 EffectKind::Palette,
                 EffectKind::Mirror,
                 EffectKind::Warp,
+                EffectKind::SliceRepeat,
             ],
         ),
         (
@@ -761,7 +799,7 @@ impl EffectKind {
 
     /// All effects, in dropdown order. `None` (passthrough) leads — it is the
     /// startup default and the "no effect" choice.
-    pub const ALL: [EffectKind; 20] = [
+    pub const ALL: [EffectKind; 21] = [
         EffectKind::None,
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
@@ -782,6 +820,7 @@ impl EffectKind {
         EffectKind::Crt,
         EffectKind::Halftone,
         EffectKind::BloomBurn,
+        EffectKind::SliceRepeat,
     ];
 
     /// Styled id shown in the UI.
@@ -807,6 +846,7 @@ impl EffectKind {
             EffectKind::Crt => "crt",
             EffectKind::Halftone => "hlft",
             EffectKind::BloomBurn => "bl00mbrn",
+            EffectKind::SliceRepeat => "sl1c3rpt",
         }
     }
 
@@ -833,6 +873,7 @@ impl EffectKind {
             EffectKind::Crt => "scanlines",
             EffectKind::Halftone => "halftone",
             EffectKind::BloomBurn => "bloom burn",
+            EffectKind::SliceRepeat => "slice repeat",
         }
     }
 
@@ -859,6 +900,7 @@ impl EffectKind {
             EffectKind::Crt => include_str!("../shaders/crt.wgsl"),
             EffectKind::Halftone => include_str!("../shaders/halftone.wgsl"),
             EffectKind::BloomBurn => include_str!("../shaders/bloomburn.wgsl"),
+            EffectKind::SliceRepeat => include_str!("../shaders/slicerepeat.wgsl"),
         }
     }
 
@@ -897,6 +939,7 @@ impl EffectKind {
             EffectKind::Crt => Effect::Crt(Default::default()),
             EffectKind::Halftone => Effect::Halftone(Default::default()),
             EffectKind::BloomBurn => Effect::BloomBurn(Default::default()),
+            EffectKind::SliceRepeat => Effect::SliceRepeat(Default::default()),
         }
     }
 
@@ -993,6 +1036,13 @@ impl EffectKind {
             ParamSpec::slider("bloom", "Bloom", 2, 0.0, 2.0).scales(),
             ParamSpec::slider("burn", "Burn", 3, 0.0, 1.0).scales(),
         ];
+        const SLICE_REPEAT: &[ParamSpec] = &[
+            ParamSpec::choice("axis", "Axis", 0, &["Vertical", "Horizontal"]),
+            ParamSpec::slider("position", "Position", 1, 0.0, 1.0),
+            ParamSpec::slider("extent", "Extent", 2, -1.0, 1.0)
+                .scales()
+                .rand(-0.5, 0.5),
+        ];
         match self {
             EffectKind::None => &[],
             EffectKind::Chromatic => CHROMATIC,
@@ -1013,6 +1063,7 @@ impl EffectKind {
             EffectKind::Crt => CRT,
             EffectKind::Halftone => HALFTONE,
             EffectKind::BloomBurn => BLOOM_BURN,
+            EffectKind::SliceRepeat => SLICE_REPEAT,
         }
     }
 }
@@ -1067,6 +1118,7 @@ pub enum Effect {
     Crt(CrtUniforms),
     Halftone(HalftoneUniforms),
     BloomBurn(BloomBurnUniforms),
+    SliceRepeat(SliceRepeatUniforms),
 }
 
 impl Default for Effect {
@@ -1100,6 +1152,7 @@ impl Effect {
             Effect::Crt(_) => EffectKind::Crt,
             Effect::Halftone(_) => EffectKind::Halftone,
             Effect::BloomBurn(_) => EffectKind::BloomBurn,
+            Effect::SliceRepeat(_) => EffectKind::SliceRepeat,
         }
     }
 
@@ -1127,6 +1180,7 @@ impl Effect {
             Effect::Crt(u) => bytemuck::bytes_of(u),
             Effect::Halftone(u) => bytemuck::bytes_of(u),
             Effect::BloomBurn(u) => bytemuck::bytes_of(u),
+            Effect::SliceRepeat(u) => bytemuck::bytes_of(u),
         }
     }
 
@@ -1154,6 +1208,7 @@ impl Effect {
             Effect::Crt(u) => bytemuck::bytes_of_mut(u),
             Effect::Halftone(u) => bytemuck::bytes_of_mut(u),
             Effect::BloomBurn(u) => bytemuck::bytes_of_mut(u),
+            Effect::SliceRepeat(u) => bytemuck::bytes_of_mut(u),
         }
     }
 
@@ -1231,6 +1286,7 @@ impl Effect {
             Effect::ChannelShift(u) => u.drag(du, dv),
             Effect::Mirror(u) => u.drag(du, dv),
             Effect::Warp(u) => u.drag(du, dv),
+            Effect::SliceRepeat(u) => u.drag(du, dv),
             _ => {}
         }
     }
@@ -1240,7 +1296,11 @@ impl Effect {
     pub fn draggable(&self) -> bool {
         matches!(
             self,
-            Effect::Chromatic(_) | Effect::ChannelShift(_) | Effect::Mirror(_) | Effect::Warp(_)
+            Effect::Chromatic(_)
+                | Effect::ChannelShift(_)
+                | Effect::Mirror(_)
+                | Effect::Warp(_)
+                | Effect::SliceRepeat(_)
         )
     }
 
