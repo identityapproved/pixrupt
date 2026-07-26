@@ -6,6 +6,15 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-26 -- slice repeat effect (branch `feat/effects-slice-repeat`)
+
+Fourth v0.5 branch: `sl1c3rpt` (slice repeat), second of the painted-effect trio. Freezes a 1-pixel slice (column or row at `position`) and stretches it across the signed span `position .. position + extent` -- the window-smear glitch; the far edge of the span is a hard cut, the rest of the image untouched. Drag-interactive (`CanvasDrag`): the along-axis drag component grows/shrinks the smear (the roadmap's "stretch along the drag vector"), the cross-axis component slides the frozen slice. Params: axis choice (Vertical/Horizontal), position (0..1), extent (-1..1, scales, rand -0.5..0.5). Lives under "distortion". Golden regen added only `slicerepeat.png`, all existing baselines byte-identical.
+
+- [x] [`shaders/slicerepeat.wgsl`](shaders/slicerepeat.wgsl) -- new shader: clamp span coordinate to the frozen slice, single sample.
+- [x] [`src/effects.rs`](src/effects.rs) -- `SliceRepeatUniforms` (axis/position/extent, one vec4) + `CanvasDrag` impl, `EffectKind::SliceRepeat` + all match arms, `ALL` 20 -> 21, spec table `SLICE_REPEAT`, "distortion" category entry, drag/draggable dispatch.
+- [x] [`tests/golden/slicerepeat.png`](tests/golden/slicerepeat.png) -- new baseline (defaults on the fixture).
+- [x] [`CLAUDE.md`](CLAUDE.md) -- effect count 19 -> 20, `sl1c3rpt` added to the shipped list.
+
 ## 2026-07-26 -- bloom burn effect (branch `feat/effects-bloomburn`)
 
 Third v0.5 branch: `bl00mbrn` (bloom burn), first of the painted-effect trio. Single-pass shader: highlights above a luma threshold bleed outward as a soft glow (two rings of 8 taps, inner ring rotated half a step, aspect-corrected so the glow stays circular in pixels), then the result is pushed toward overexposure and oversaturation -- burned-in CRT look. Thresholded taps renormalize by `1 - threshold` so lowering the cutoff widens the glow without dimming it. Params: threshold (rand 0.3-0.9), radius (UV, scales), bloom strength (scales), burn (scales). Lives under "color & tone". Every dispatch point enumerates `EffectKind::ALL`, so pipelines, golden cases, and `.pixrupt` round-trip picked it up from the enum arms alone; golden regen added only `bloomburn.png`, all existing baselines byte-identical.
