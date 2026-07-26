@@ -10,10 +10,10 @@ the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
 Third v0.5 branch: `bl00mbrn` (bloom burn), first of the painted-effect trio. Single-pass shader: highlights above a luma threshold bleed outward as a soft glow (two rings of 8 taps, inner ring rotated half a step, aspect-corrected so the glow stays circular in pixels), then the result is pushed toward overexposure and oversaturation -- burned-in CRT look. Thresholded taps renormalize by `1 - threshold` so lowering the cutoff widens the glow without dimming it. Params: threshold (rand 0.3-0.9), radius (UV, scales), bloom strength (scales), burn (scales). Lives under "color & tone". Every dispatch point enumerates `EffectKind::ALL`, so pipelines, golden cases, and `.pixrupt` round-trip picked it up from the enum arms alone; golden regen added only `bloomburn.png`, all existing baselines byte-identical.
 
-- [ ] [`shaders/bloomburn.wgsl`](shaders/bloomburn.wgsl) -- new shader: thresholded 16-tap glow + burn push.
-- [ ] [`src/effects.rs`](src/effects.rs) -- `BloomBurnUniforms` (threshold/radius/bloom/burn, one vec4), `EffectKind::BloomBurn` + all match arms, `ALL` 19 -> 20, spec table `BLOOM_BURN`, "color & tone" category entry.
-- [ ] [`tests/golden/bloomburn.png`](tests/golden/bloomburn.png) -- new baseline (defaults on the fixture).
-- [ ] [`CLAUDE.md`](CLAUDE.md) -- effect count 18 -> 19, `bl00mbrn` added to the shipped list.
+- [x] [`shaders/bloomburn.wgsl`](shaders/bloomburn.wgsl) -- new shader: thresholded 16-tap glow + burn push.
+- [x] [`src/effects.rs`](src/effects.rs) -- `BloomBurnUniforms` (threshold/radius/bloom/burn, one vec4), `EffectKind::BloomBurn` + all match arms, `ALL` 19 -> 20, spec table `BLOOM_BURN`, "color & tone" category entry.
+- [x] [`tests/golden/bloomburn.png`](tests/golden/bloomburn.png) -- new baseline (defaults on the fixture).
+- [x] [`CLAUDE.md`](CLAUDE.md) -- effect count 18 -> 19, `bl00mbrn` added to the shipped list.
 
 ## 2026-07-25 -- brush painting (branch `feat/ui-brush-painting`)
 
