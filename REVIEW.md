@@ -10,10 +10,10 @@ the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
 Second v0.6 branch: `t4p3` (analog tape), back to the plain fragment recipe now that the compute gate is built. One shader stacking the four composite-video artefacts: per-scanline horizontal jitter (hash per line, not per pixel, so a whole line shifts together and straight edges go ragged); a head-switch tear band whose drag ramps to full at the top of the band and releases over its height, leaving the torn diagonal edge; chroma bleed done properly in YCbCr -- luma comes from the sharp sample while Cb/Cr are averaged over a triangular-weighted horizontal window, because composite carries colour at a fraction of the luma bandwidth; and monochrome tape grain riding on luma only. Band height and tap count are fixed constants (properties of the format, not worth sliders). Params: chroma bleed, line jitter, tear position, tear drag (signed), grain, seed. New "analog" category, the first since v0.2. Golden regen added only `tape.png`, all existing baselines byte-identical.
 
-- [ ] [`shaders/tape.wgsl`](shaders/tape.wgsl) -- new shader: line jitter, head-switch tear, YCbCr chroma bleed, luma grain.
-- [ ] [`src/effects.rs`](src/effects.rs) -- `TapeUniforms` (6 params, two vec4), `EffectKind::Tape` + all match arms, `ALL` 23 -> 24, spec table `TAPE`, new "analog" category.
-- [ ] [`tests/golden/tape.png`](tests/golden/tape.png) -- new baseline (defaults on the fixture).
-- [ ] [`CLAUDE.md`](CLAUDE.md) -- effect count 22 -> 23, `t4p3` added to the shipped list.
+- [x] [`shaders/tape.wgsl`](shaders/tape.wgsl) -- new shader: line jitter, head-switch tear, YCbCr chroma bleed, luma grain.
+- [x] [`src/effects.rs`](src/effects.rs) -- `TapeUniforms` (6 params, two vec4), `EffectKind::Tape` + all match arms, `ALL` 23 -> 24, spec table `TAPE`, new "analog" category.
+- [x] [`tests/golden/tape.png`](tests/golden/tape.png) -- new baseline (defaults on the fixture).
+- [x] [`CLAUDE.md`](CLAUDE.md) -- effect count 22 -> 23, `t4p3` added to the shipped list.
 
 ## 2026-07-26 -- compute stage + pixel sort (branch `feat/effects-pixel-sort`)
 
