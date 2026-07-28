@@ -6,6 +6,17 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-28 -- grain, motion blur, moire (branch `feat/effects-grain-blur-moire`)
+
+Third v0.6 branch: the three remaining single-pass analog effects, grouped like the v0.4 halftone pack because none of them needs anything new -- pure recipe work, renderer untouched. `gr41n` hashes on *pixel cells* rather than UV so grain size is resolution-independent, quantized by a size slider (1 = per-pixel, larger clumps it), monochrome or per-channel, blended by overlay / soft light (Pegtop's branchless curve) / add with the noise centred so it darkens as much as it lightens. `m0blur` averages 16 taps along an angled line, aspect-corrected so 45 degrees reads as 45 degrees on a non-square image; `fade` slides the span from symmetric ([-0.5, 0.5], camera shake) to a one-sided decaying trail ([-1, 0], a moving object) -- that parameter is the difference between "blurry" and "moving". `1ntrf3rns` beats a rotatable cos*cos grid against the image, rotating about the centre so turning it does not slide it, and *modulates* rather than overwrites so the image stays readable through the bands; the rotation is the point, since an axis-aligned grid is just a screen door. All three joined the "analog" category. Golden regen added only the three new files, every existing baseline byte-identical.
+
+- [ ] [`shaders/grain.wgsl`](shaders/grain.wgsl) -- new shader: cell-quantized seeded hash noise, mono/per-channel, three blend modes.
+- [ ] [`shaders/motionblur.wgsl`](shaders/motionblur.wgsl) -- new shader: 16-tap directional line blur, aspect-corrected, symmetric-to-trail weighting.
+- [ ] [`shaders/interference.wgsl`](shaders/interference.wgsl) -- new shader: centre-rotated cos*cos grid modulating the source.
+- [ ] [`src/effects.rs`](src/effects.rs) -- `GrainUniforms` / `MotionBlurUniforms` / `InterferenceUniforms`, three `EffectKind` variants + all match arms, `ALL` 24 -> 27, spec tables `GRAIN` / `MOTION_BLUR` / `INTERFERENCE`, "analog" category extended.
+- [ ] `tests/golden/grain.png`, `tests/golden/motionblur.png`, `tests/golden/interference.png` -- new baselines (defaults on the fixture).
+- [ ] [`CLAUDE.md`](CLAUDE.md) -- effect count 23 -> 26, three effects added to the shipped list.
+
 ## 2026-07-28 -- analog tape effect (branch `feat/effects-analog-tape`)
 
 Second v0.6 branch: `t4p3` (analog tape), back to the plain fragment recipe now that the compute gate is built. One shader stacking the four composite-video artefacts: per-scanline horizontal jitter (hash per line, not per pixel, so a whole line shifts together and straight edges go ragged); a head-switch tear band whose drag ramps to full at the top of the band and releases over its height, leaving the torn diagonal edge; chroma bleed done properly in YCbCr -- luma comes from the sharp sample while Cb/Cr are averaged over a triangular-weighted horizontal window, because composite carries colour at a fraction of the luma bandwidth; and monochrome tape grain riding on luma only. Band height and tap count are fixed constants (properties of the format, not worth sliders). Params: chroma bleed, line jitter, tear position, tear drag (signed), grain, seed. New "analog" category, the first since v0.2. Golden regen added only `tape.png`, all existing baselines byte-identical.
