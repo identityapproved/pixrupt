@@ -587,6 +587,39 @@ impl Default for WarpMapUniforms {
     }
 }
 
+/// `t4p3` — analog tape. 32 bytes (two vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct TapeUniforms {
+    /// Horizontal chroma smear half-width, in UV.
+    pub bleed: f32,
+    /// Per-scanline jitter amplitude, in UV.
+    pub jitter: f32,
+    /// Where the head-switch tear band sits (v, 0..1).
+    pub tear_pos: f32,
+    /// How far the tear band drags sideways, in UV.
+    pub tear: f32,
+    /// Luma noise amount.
+    pub grain: f32,
+    /// Hash seed for the jitter and grain.
+    pub seed: f32,
+    pub _pad: [f32; 2],
+}
+
+impl Default for TapeUniforms {
+    fn default() -> Self {
+        Self {
+            bleed: 0.02,
+            jitter: 0.004,
+            tear_pos: 0.8,
+            tear: 0.05,
+            grain: 0.08,
+            seed: 7.0,
+            _pad: [0.0; 2],
+        }
+    }
+}
+
 /// `pxlsrt` — pixel sort. 32 bytes (two vec4). The first compute effect: see
 /// `shaders/pixelsort.wgsl` for why sorting cannot be a fragment pass.
 #[repr(C)]
@@ -812,6 +845,7 @@ pub enum EffectKind {
     SliceRepeat,
     WarpMap,
     PixelSort,
+    Tape,
 }
 
 impl EffectKind {
@@ -850,6 +884,7 @@ impl EffectKind {
                 EffectKind::PixelSort,
             ],
         ),
+        ("analog", &[EffectKind::Tape]),
         (
             "halftone & dither",
             &[
@@ -863,7 +898,7 @@ impl EffectKind {
 
     /// All effects, in dropdown order. `None` (passthrough) leads — it is the
     /// startup default and the "no effect" choice.
-    pub const ALL: [EffectKind; 23] = [
+    pub const ALL: [EffectKind; 24] = [
         EffectKind::None,
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
@@ -887,6 +922,7 @@ impl EffectKind {
         EffectKind::SliceRepeat,
         EffectKind::WarpMap,
         EffectKind::PixelSort,
+        EffectKind::Tape,
     ];
 
     /// Styled id shown in the UI.
@@ -915,6 +951,7 @@ impl EffectKind {
             EffectKind::SliceRepeat => "sl1c3rpt",
             EffectKind::WarpMap => "w4rpm4p",
             EffectKind::PixelSort => "pxlsrt",
+            EffectKind::Tape => "t4p3",
         }
     }
 
@@ -944,6 +981,7 @@ impl EffectKind {
             EffectKind::SliceRepeat => "slice repeat",
             EffectKind::WarpMap => "painted warp map",
             EffectKind::PixelSort => "pixel sort",
+            EffectKind::Tape => "analog tape",
         }
     }
 
@@ -973,6 +1011,7 @@ impl EffectKind {
             EffectKind::SliceRepeat => include_str!("../shaders/slicerepeat.wgsl"),
             EffectKind::WarpMap => include_str!("../shaders/warpmap.wgsl"),
             EffectKind::PixelSort => include_str!("../shaders/pixelsort.wgsl"),
+            EffectKind::Tape => include_str!("../shaders/tape.wgsl"),
         }
     }
 
@@ -1031,6 +1070,7 @@ impl EffectKind {
             EffectKind::SliceRepeat => Effect::SliceRepeat(Default::default()),
             EffectKind::WarpMap => Effect::WarpMap(Default::default()),
             EffectKind::PixelSort => Effect::PixelSort(Default::default()),
+            EffectKind::Tape => Effect::Tape(Default::default()),
         }
     }
 
@@ -1149,6 +1189,14 @@ impl EffectKind {
                 .rand(32.0, 256.0),
             ParamSpec::toggle("reverse", "Reverse", 6),
         ];
+        const TAPE: &[ParamSpec] = &[
+            ParamSpec::slider("bleed", "Chroma bleed", 0, 0.0, 0.1).scales(),
+            ParamSpec::slider("jitter", "Line jitter", 1, 0.0, 0.03).scales(),
+            ParamSpec::slider("tear_pos", "Tear position", 2, 0.0, 1.0),
+            ParamSpec::slider("tear", "Tear drag", 3, -0.2, 0.2).scales(),
+            ParamSpec::slider("grain", "Grain", 4, 0.0, 0.4).scales(),
+            ParamSpec::seed("seed", "Seed", 5, 100.0),
+        ];
         match self {
             EffectKind::None => &[],
             EffectKind::Chromatic => CHROMATIC,
@@ -1172,6 +1220,7 @@ impl EffectKind {
             EffectKind::SliceRepeat => SLICE_REPEAT,
             EffectKind::WarpMap => WARP_MAP,
             EffectKind::PixelSort => PIXEL_SORT,
+            EffectKind::Tape => TAPE,
         }
     }
 }
@@ -1229,6 +1278,7 @@ pub enum Effect {
     SliceRepeat(SliceRepeatUniforms),
     WarpMap(WarpMapUniforms),
     PixelSort(PixelSortUniforms),
+    Tape(TapeUniforms),
 }
 
 impl Default for Effect {
@@ -1265,6 +1315,7 @@ impl Effect {
             Effect::SliceRepeat(_) => EffectKind::SliceRepeat,
             Effect::WarpMap(_) => EffectKind::WarpMap,
             Effect::PixelSort(_) => EffectKind::PixelSort,
+            Effect::Tape(_) => EffectKind::Tape,
         }
     }
 
@@ -1295,6 +1346,7 @@ impl Effect {
             Effect::SliceRepeat(u) => bytemuck::bytes_of(u),
             Effect::WarpMap(u) => bytemuck::bytes_of(u),
             Effect::PixelSort(u) => bytemuck::bytes_of(u),
+            Effect::Tape(u) => bytemuck::bytes_of(u),
         }
     }
 
@@ -1325,6 +1377,7 @@ impl Effect {
             Effect::SliceRepeat(u) => bytemuck::bytes_of_mut(u),
             Effect::WarpMap(u) => bytemuck::bytes_of_mut(u),
             Effect::PixelSort(u) => bytemuck::bytes_of_mut(u),
+            Effect::Tape(u) => bytemuck::bytes_of_mut(u),
         }
     }
 
