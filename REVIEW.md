@@ -14,12 +14,12 @@ First v0.6 branch, two commits: the compute-pass architecture, then `pxlsrt` on 
 
 **Effect.** `pxlsrt` finds runs of contiguous pixels whose key (luma / saturation / hue) sits on the chosen side of a threshold and sorts each run by that key. Each invocation handles one pixel: it walks its run, counts how many members sort before it, and scatters itself to `run_start + rank` -- ranks are a permutation, so every destination is written exactly once and no scratch buffer, workgroup memory, or read-write storage is needed. Run bounds are threshold-only so all members agree on the span, and `max_run` both filters over-long runs and bounds the walk, making it the cost knob. Params: axis, sort key, run side, threshold, min/max run, reverse.
 
-- [ ] [`shaders/pixelsort.wgsl`](shaders/pixelsort.wgsl) -- new compute shader: key extraction (luma/saturation/hue), run walk, rank-and-scatter sort.
-- [ ] [`src/renderer.rs`](src/renderer.rs) -- `STORE_FORMAT`, `COMPUTE_WORKGROUP`, `compute_layout` + `compute_pipelines`, storage scratch + `store_bg` + `compute_bgs` in `StackTargets`, compute dispatch branch in `encode_stack` with the masked path routed through compose.
-- [ ] [`src/effects.rs`](src/effects.rs) -- `PixelSortUniforms` (7 params, two vec4), `EffectKind::is_compute()`, `EffectKind::PixelSort` + all match arms, `ALL` 22 -> 23, spec table `PIXEL_SORT`, "distortion" category entry.
-- [ ] [`src/golden.rs`](src/golden.rs) -- `pixelsort_strong` (params that actually sort the fixture) and `pixelsort_masked` (proves compute composes through a mask) cases.
-- [ ] `tests/golden/pixelsort*.png` -- three new baselines (default, strong, masked).
-- [ ] [`CLAUDE.md`](CLAUDE.md) -- effect count 21 -> 22, `pxlsrt` added to the shipped list.
+- [x] [`shaders/pixelsort.wgsl`](shaders/pixelsort.wgsl) -- new compute shader: key extraction (luma/saturation/hue), run walk, rank-and-scatter sort.
+- [x] [`src/renderer.rs`](src/renderer.rs) -- `STORE_FORMAT`, `COMPUTE_WORKGROUP`, `compute_layout` + `compute_pipelines`, storage scratch + `store_bg` + `compute_bgs` in `StackTargets`, compute dispatch branch in `encode_stack` with the masked path routed through compose.
+- [x] [`src/effects.rs`](src/effects.rs) -- `PixelSortUniforms` (7 params, two vec4), `EffectKind::is_compute()`, `EffectKind::PixelSort` + all match arms, `ALL` 22 -> 23, spec table `PIXEL_SORT`, "distortion" category entry.
+- [x] [`src/golden.rs`](src/golden.rs) -- `pixelsort_strong` (params that actually sort the fixture) and `pixelsort_masked` (proves compute composes through a mask) cases.
+- [x] `tests/golden/pixelsort*.png` -- three new baselines (default, strong, masked).
+- [x] [`CLAUDE.md`](CLAUDE.md) -- effect count 21 -> 22, `pxlsrt` added to the shipped list.
 
 ## 2026-07-26 -- roadmap: GPU-only correction (branch `docs/meta-handoff`)
 
