@@ -659,7 +659,9 @@ pub struct MotionBlurUniforms {
     pub distance: f32,
     /// `0.0` symmetric blur, `1.0` one-sided decaying trail.
     pub fade: f32,
-    pub _pad: f32,
+    /// Tap count, and the effect's cost knob: each tap is a widely-spaced
+    /// texture sample, so this dominates the per-pixel cost.
+    pub samples: f32,
 }
 
 impl Default for MotionBlurUniforms {
@@ -668,7 +670,7 @@ impl Default for MotionBlurUniforms {
             angle: 0.0,
             distance: 0.03,
             fade: 0.0,
-            _pad: 0.0,
+            samples: 8.0,
         }
     }
 }
@@ -1311,6 +1313,7 @@ impl EffectKind {
             ParamSpec::slider("angle", "Angle (rad)", 0, 0.0, TAU),
             ParamSpec::slider("distance", "Distance", 1, 0.0, 0.2).scales(),
             ParamSpec::slider("fade", "Trail", 2, 0.0, 1.0),
+            ParamSpec::slider("samples", "Samples", 3, 2.0, 32.0).rand(4.0, 16.0),
         ];
         const INTERFERENCE: &[ParamSpec] = &[
             ParamSpec::slider("freq_x", "Frequency X", 0, 1.0, 300.0).rand(10.0, 200.0),

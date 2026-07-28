@@ -6,6 +6,16 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only — there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-28 -- m0blur cost knob (branch `feat/effects-grain-blur-moire`)
+
+Follow-up to the entry below, on user report that `m0blur` slows the whole app. Confirmed genuine per-frame shader cost, not a repaint bug (the app has no `request_repaint`, so it only redraws on input). The cause is that motion blur's taps are spread over the full blur distance, so unlike the other multi-tap effects -- `bl00mbrn` samples a small radius, `t4p3` a narrow chroma window, both cache-friendly -- every tap lands far from the last and misses the texture cache. 16 taps was hardcoded with no way to trade quality for speed.
+
+Tap count is now a `samples` parameter (2-32, default 8, so the default costs half what it did), plus an early-out that skips the loop entirely when `distance` is ~0 instead of sampling the same texel N times. Fewer taps band into visible ghost copies at large distances, which is a usable glitch look rather than only a downgrade. Same pattern as `pxlsrt`'s `max_run`: the expensive dimension is exposed as a slider instead of being a fixed cost the user cannot see. `motionblur.png` regenerated for the new default; every other baseline unchanged.
+
+- [ ] [`shaders/motionblur.wgsl`](shaders/motionblur.wgsl) -- `samples` uniform replaces the hardcoded `TAPS`, dynamic loop bound, zero-distance early-out.
+- [ ] [`src/effects.rs`](src/effects.rs) -- `MotionBlurUniforms.samples` (replacing the pad slot), default 8, `Samples` spec entry.
+- [ ] [`tests/golden/motionblur.png`](tests/golden/motionblur.png) -- regenerated for the 8-tap default.
+
 ## 2026-07-28 -- grain, motion blur, moire (branch `feat/effects-grain-blur-moire`)
 
 Third v0.6 branch: the three remaining single-pass analog effects, grouped like the v0.4 halftone pack because none of them needs anything new -- pure recipe work, renderer untouched. `gr41n` hashes on *pixel cells* rather than UV so grain size is resolution-independent, quantized by a size slider (1 = per-pixel, larger clumps it), monochrome or per-channel, blended by overlay / soft light (Pegtop's branchless curve) / add with the noise centred so it darkens as much as it lightens. `m0blur` averages 16 taps along an angled line, aspect-corrected so 45 degrees reads as 45 degrees on a non-square image; `fade` slides the span from symmetric ([-0.5, 0.5], camera shake) to a one-sided decaying trail ([-1, 0], a moving object) -- that parameter is the difference between "blurry" and "moving". `1ntrf3rns` beats a rotatable cos*cos grid against the image, rotating about the centre so turning it does not slide it, and *modulates* rather than overwrites so the image stays readable through the bands; the rotation is the point, since an axis-aligned grid is just a screen door. All three joined the "analog" category. Golden regen added only the three new files, every existing baseline byte-identical.
