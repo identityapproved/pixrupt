@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::wgpu;
 
-use crate::effects::EffectKind;
+use crate::effects::{self, Effect, EffectKind};
 use crate::renderer::{EffectInstance, MaskUpload, RenderResources, TextureUpload, SAVE_FORMAT};
 
 /// Max tolerated per-channel difference before a pixel counts as bad.
@@ -236,6 +236,34 @@ fn golden_images() {
         "masked_invert".into(),
         vec![EffectInstance {
             effect: EffectKind::Invert.default_effect(),
+            mask: Some(1),
+        }],
+    ));
+    // Compute path at parameters that actually sort: the default `max_run`
+    // rejects the fixture's long smooth gradients, so this case widens the
+    // run cap and drops the threshold to make the streaks visible.
+    cases.push((
+        "pixelsort_strong".into(),
+        vec![EffectInstance::unmasked(Effect::PixelSort(
+            effects::PixelSortUniforms {
+                threshold: 0.35,
+                min_run: 2.0,
+                max_run: 400.0,
+                ..Default::default()
+            },
+        ))],
+    ));
+    // Compute + mask: a compute entry must still compose through its mask
+    // (dispatch -> copy into tmp -> mix), so the sort lands on one half only.
+    cases.push((
+        "pixelsort_masked".into(),
+        vec![EffectInstance {
+            effect: Effect::PixelSort(effects::PixelSortUniforms {
+                threshold: 0.35,
+                min_run: 2.0,
+                max_run: 400.0,
+                ..Default::default()
+            }),
             mask: Some(1),
         }],
     ));

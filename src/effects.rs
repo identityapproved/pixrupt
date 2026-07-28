@@ -587,6 +587,44 @@ impl Default for WarpMapUniforms {
     }
 }
 
+/// `pxlsrt` — pixel sort. 32 bytes (two vec4). The first compute effect: see
+/// `shaders/pixelsort.wgsl` for why sorting cannot be a fragment pass.
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct PixelSortUniforms {
+    /// `0.0` = sort along rows, `1.0` = along columns. f32-encoded choice.
+    pub axis: f32,
+    /// Sort key: `0.0` luma, `1.0` saturation, `2.0` hue.
+    pub key: f32,
+    /// Which side of the threshold forms a run: `0.0` brighter, `1.0` darker.
+    pub mode: f32,
+    /// Key cutoff separating run pixels from untouched ones.
+    pub threshold: f32,
+    /// Runs shorter than this stay put.
+    pub min_run: f32,
+    /// Runs longer than this stay put; also bounds the per-pixel walk, so it
+    /// is the effect's cost knob.
+    pub max_run: f32,
+    /// `1.0` reverses the sort direction.
+    pub reverse: f32,
+    pub _pad: f32,
+}
+
+impl Default for PixelSortUniforms {
+    fn default() -> Self {
+        Self {
+            axis: 0.0,
+            key: 0.0,
+            mode: 0.0,
+            threshold: 0.55,
+            min_run: 4.0,
+            max_run: 96.0,
+            reverse: 0.0,
+            _pad: 0.0,
+        }
+    }
+}
+
 impl CanvasDrag for SliceRepeatUniforms {
     /// Dragging along the stretch axis grows/shrinks the smear (the roadmap's
     /// "stretch along the drag vector"); the cross-axis component slides the
@@ -773,6 +811,7 @@ pub enum EffectKind {
     BloomBurn,
     SliceRepeat,
     WarpMap,
+    PixelSort,
 }
 
 impl EffectKind {
@@ -808,6 +847,7 @@ impl EffectKind {
                 EffectKind::Warp,
                 EffectKind::SliceRepeat,
                 EffectKind::WarpMap,
+                EffectKind::PixelSort,
             ],
         ),
         (
@@ -823,7 +863,7 @@ impl EffectKind {
 
     /// All effects, in dropdown order. `None` (passthrough) leads — it is the
     /// startup default and the "no effect" choice.
-    pub const ALL: [EffectKind; 22] = [
+    pub const ALL: [EffectKind; 23] = [
         EffectKind::None,
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
@@ -846,6 +886,7 @@ impl EffectKind {
         EffectKind::BloomBurn,
         EffectKind::SliceRepeat,
         EffectKind::WarpMap,
+        EffectKind::PixelSort,
     ];
 
     /// Styled id shown in the UI.
@@ -873,6 +914,7 @@ impl EffectKind {
             EffectKind::BloomBurn => "bl00mbrn",
             EffectKind::SliceRepeat => "sl1c3rpt",
             EffectKind::WarpMap => "w4rpm4p",
+            EffectKind::PixelSort => "pxlsrt",
         }
     }
 
@@ -901,6 +943,7 @@ impl EffectKind {
             EffectKind::BloomBurn => "bloom burn",
             EffectKind::SliceRepeat => "slice repeat",
             EffectKind::WarpMap => "painted warp map",
+            EffectKind::PixelSort => "pixel sort",
         }
     }
 
@@ -929,6 +972,7 @@ impl EffectKind {
             EffectKind::BloomBurn => include_str!("../shaders/bloomburn.wgsl"),
             EffectKind::SliceRepeat => include_str!("../shaders/slicerepeat.wgsl"),
             EffectKind::WarpMap => include_str!("../shaders/warpmap.wgsl"),
+            EffectKind::PixelSort => include_str!("../shaders/pixelsort.wgsl"),
         }
     }
 
@@ -942,6 +986,16 @@ impl EffectKind {
     /// project file from a newer pixrupt).
     pub fn from_slug(s: &str) -> Option<EffectKind> {
         EffectKind::ALL.into_iter().find(|k| k.slug() == s)
+    }
+
+    /// Whether this effect runs as a compute dispatch instead of a fragment
+    /// pass. Compute kinds write a storage scratch texture which the renderer
+    /// then copies into the normal ping/pong output, so they chain and mask
+    /// like any other entry. Use this only where a fragment invocation
+    /// genuinely cannot express the work (pixel sort moves a pixel to a
+    /// position decided by its whole run).
+    pub fn is_compute(self) -> bool {
+        matches!(self, EffectKind::PixelSort)
     }
 
     /// Whether this effect consumes the entry's painted texture as a warp /
@@ -976,6 +1030,7 @@ impl EffectKind {
             EffectKind::BloomBurn => Effect::BloomBurn(Default::default()),
             EffectKind::SliceRepeat => Effect::SliceRepeat(Default::default()),
             EffectKind::WarpMap => Effect::WarpMap(Default::default()),
+            EffectKind::PixelSort => Effect::PixelSort(Default::default()),
         }
     }
 
@@ -1083,6 +1138,17 @@ impl EffectKind {
             ParamSpec::slider("strength", "Strength", 0, -0.5, 0.5).scales(),
             ParamSpec::slider("spread", "Spread", 1, 0.005, 0.1),
         ];
+        const PIXEL_SORT: &[ParamSpec] = &[
+            ParamSpec::choice("axis", "Axis", 0, &["Horizontal", "Vertical"]),
+            ParamSpec::choice("key", "Sort by", 1, &["Luma", "Saturation", "Hue"]),
+            ParamSpec::choice("mode", "Runs", 2, &["Brighter than", "Darker than"]),
+            ParamSpec::slider("threshold", "Threshold", 3, 0.0, 1.0).rand(0.2, 0.8),
+            ParamSpec::slider("min_run", "Min run", 4, 2.0, 64.0),
+            ParamSpec::slider("max_run", "Max run", 5, 8.0, 512.0)
+                .scales()
+                .rand(32.0, 256.0),
+            ParamSpec::toggle("reverse", "Reverse", 6),
+        ];
         match self {
             EffectKind::None => &[],
             EffectKind::Chromatic => CHROMATIC,
@@ -1105,6 +1171,7 @@ impl EffectKind {
             EffectKind::BloomBurn => BLOOM_BURN,
             EffectKind::SliceRepeat => SLICE_REPEAT,
             EffectKind::WarpMap => WARP_MAP,
+            EffectKind::PixelSort => PIXEL_SORT,
         }
     }
 }
@@ -1161,6 +1228,7 @@ pub enum Effect {
     BloomBurn(BloomBurnUniforms),
     SliceRepeat(SliceRepeatUniforms),
     WarpMap(WarpMapUniforms),
+    PixelSort(PixelSortUniforms),
 }
 
 impl Default for Effect {
@@ -1196,6 +1264,7 @@ impl Effect {
             Effect::BloomBurn(_) => EffectKind::BloomBurn,
             Effect::SliceRepeat(_) => EffectKind::SliceRepeat,
             Effect::WarpMap(_) => EffectKind::WarpMap,
+            Effect::PixelSort(_) => EffectKind::PixelSort,
         }
     }
 
@@ -1225,6 +1294,7 @@ impl Effect {
             Effect::BloomBurn(u) => bytemuck::bytes_of(u),
             Effect::SliceRepeat(u) => bytemuck::bytes_of(u),
             Effect::WarpMap(u) => bytemuck::bytes_of(u),
+            Effect::PixelSort(u) => bytemuck::bytes_of(u),
         }
     }
 
@@ -1254,6 +1324,7 @@ impl Effect {
             Effect::BloomBurn(u) => bytemuck::bytes_of_mut(u),
             Effect::SliceRepeat(u) => bytemuck::bytes_of_mut(u),
             Effect::WarpMap(u) => bytemuck::bytes_of_mut(u),
+            Effect::PixelSort(u) => bytemuck::bytes_of_mut(u),
         }
     }
 

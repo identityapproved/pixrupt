@@ -66,6 +66,10 @@ const UNIFORM_BUFFER_SIZE: u64 = 64;
 /// truncated defensively.
 pub const MAX_STACK: usize = 16;
 
+/// Compute dispatch tile edge; must match `@workgroup_size(N, N, 1)` in every
+/// compute shader.
+const COMPUTE_WORKGROUP: u32 = 8;
+
 /// The on-screen + offscreen pipeline pair for one effect. Both use the same
 /// shader and layout; only the color-target format differs.
 struct EffectPipeline {
@@ -89,6 +93,14 @@ struct StackTargets {
     /// Scratch target for a masked entry's effect pass; the compose pass
     /// then blends it back over the entry's input into the real output.
     tmp_view: wgpu::TextureView,
+    /// Scratch target a compute entry writes through a storage binding, plus
+    /// the bind group that samples it back for the copy into ping/pong.
+    /// Linear (not sRGB) because storage textures cannot be sRGB — see
+    /// `upload_texture`.
+    store_bg: wgpu::BindGroup,
+    /// Compute bind groups (uniform + input + storage output), one per
+    /// possible entry input, indexed by [`StageInput`] as usize.
+    compute_bgs: [wgpu::BindGroup; 3],
     width: u32,
     height: u32,
 }
@@ -174,6 +186,12 @@ pub struct RenderResources {
     /// Layout for map effects (`EffectKind::uses_map`): the common three
     /// bindings plus the painted map texture at binding 3.
     map_layout: wgpu::BindGroupLayout,
+    /// Layout for compute effects (`EffectKind::is_compute`): uniform buffer,
+    /// input texture, write-only storage output. No sampler — compute reads
+    /// with `textureLoad`.
+    compute_layout: wgpu::BindGroupLayout,
+    /// One compute pipeline per compute-declared kind.
+    compute_pipelines: HashMap<EffectKind, wgpu::ComputePipeline>,
     /// 1x1 all-zero map bound when a map effect has no painted texture yet,
     /// so it renders as a passthrough instead of vanishing.
     zero_map_view: wgpu::TextureView,
@@ -196,6 +214,14 @@ pub struct RenderResources {
 /// straight to an RGBA PNG with no channel swizzle. sRGB so the encoded bytes
 /// match the on-screen preview.
 pub const SAVE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+/// Format of the scratch texture compute entries write through a storage
+/// binding. Storage textures cannot be sRGB, so this is the linear twin of
+/// [`SAVE_FORMAT`]: the compute shader reads sRGB-decoded (linear) values from
+/// its input and stores them raw here, and the copy pass that follows samples
+/// them back as linear and lets the sRGB render target re-encode. Colour is
+/// preserved; the only cost is 8-bit linear quantization for that one hop.
+const STORE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// Build the effect render pipeline for a given color-target format. Same
 /// fullscreen-triangle entry points and layout; only the target format differs
@@ -304,13 +330,63 @@ impl RenderResources {
             push_constant_ranges: &[],
         });
 
+        // Compute effects: uniform (dynamic offset) + input texture +
+        // write-only storage output. No sampler; compute uses `textureLoad`.
+        let compute_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("pixrupt.compute_layout"),
+            entries: &[
+                // Same uniform / input-texture bindings as the fragment path,
+                // re-declared for the compute stage.
+                wgpu::BindGroupLayoutEntry {
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ..bind_group_layout_entries()[0]
+                },
+                wgpu::BindGroupLayoutEntry {
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ..bind_group_layout_entries()[1]
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: STORE_FORMAT,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let compute_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("pixrupt.compute_pipeline_layout"),
+                bind_group_layouts: &[&compute_layout],
+                push_constant_ranges: &[],
+            });
+
         // Build a pipeline pair per effect from its WGSL source.
         let mut pipelines = HashMap::new();
+        let mut compute_pipelines = HashMap::new();
         for kind in EffectKind::ALL {
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(kind.label()),
                 source: wgpu::ShaderSource::Wgsl(kind.shader_source().into()),
             });
+            if kind.is_compute() {
+                // Compute kinds have no vertex/fragment stage at all.
+                compute_pipelines.insert(
+                    kind,
+                    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                        label: Some("pixrupt.compute_pipeline"),
+                        layout: Some(&compute_pipeline_layout),
+                        module: &shader,
+                        entry_point: Some("cs_main"),
+                        compilation_options: Default::default(),
+                        cache: None,
+                    }),
+                );
+                continue;
+            }
             let layout = if kind.uses_map() {
                 &map_pipeline_layout
             } else {
@@ -427,6 +503,8 @@ impl RenderResources {
             compose_layout,
             compose_pipeline,
             map_layout,
+            compute_layout,
+            compute_pipelines,
             zero_map_view,
             zero_map_bgs: None,
             sampler,
@@ -658,15 +736,73 @@ impl RenderResources {
             return;
         };
         for (i, inst) in instances.iter().enumerate().take(MAX_STACK) {
-            let Some(pipeline) = self.pipelines.get(&inst.effect.kind()) else {
-                continue;
-            };
+            let kind = inst.effect.kind();
             let input = targets.input_of(i);
             let offset = i as u32 * self.uniform_stride;
+            // A mask id only masks if its texture (and bind groups) exist;
+            // otherwise the entry renders unmasked rather than vanishing.
+            let compose_bg = inst
+                .mask
+                .and_then(|id| self.masks.get(&id))
+                .and_then(|m| m.compose_bgs.as_ref())
+                .map(|bgs| &bgs[input as usize]);
+
+            // Compute entries dispatch over the storage scratch, then an
+            // identity pass copies it onward — into `tmp` when masked (so the
+            // usual compose follows) or straight into the ping/pong output.
+            // Chain parity and the final resample are unchanged either way.
+            if kind.is_compute() {
+                let (Some(compute), Some(identity)) = (
+                    self.compute_pipelines.get(&kind),
+                    self.pipelines.get(&EffectKind::None),
+                ) else {
+                    continue;
+                };
+                {
+                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some("pixrupt.stack_compute_pass"),
+                        timestamp_writes: None,
+                    });
+                    pass.set_pipeline(compute);
+                    pass.set_bind_group(0, &targets.compute_bgs[input as usize], &[offset]);
+                    pass.dispatch_workgroups(
+                        targets.width.div_ceil(COMPUTE_WORKGROUP),
+                        targets.height.div_ceil(COMPUTE_WORKGROUP),
+                        1,
+                    );
+                }
+                let copy_target = match compose_bg {
+                    Some(_) => &targets.tmp_view,
+                    None => targets.out_view(i),
+                };
+                Self::encode_pass(
+                    encoder,
+                    "pixrupt.stack_compute_copy",
+                    copy_target,
+                    &identity.offscreen,
+                    &targets.store_bg,
+                    &[0],
+                );
+                if let Some(compose_bg) = compose_bg {
+                    Self::encode_pass(
+                        encoder,
+                        "pixrupt.stack_compose_pass",
+                        targets.out_view(i),
+                        &self.compose_pipeline,
+                        compose_bg,
+                        &[],
+                    );
+                }
+                continue;
+            }
+
+            let Some(pipeline) = self.pipelines.get(&kind) else {
+                continue;
+            };
             // Map effects consume the painted texture inside the effect pass
             // (no compose): bind the entry's map, or the zero map while
             // nothing is painted yet (passthrough).
-            if inst.effect.kind().uses_map() {
+            if kind.uses_map() {
                 let map_bg = inst
                     .mask
                     .and_then(|id| self.masks.get(&id))
@@ -685,13 +821,6 @@ impl RenderResources {
                 }
                 continue;
             }
-            // A mask id only masks if its texture (and bind groups) exist;
-            // otherwise the entry renders unmasked rather than vanishing.
-            let compose_bg = inst
-                .mask
-                .and_then(|id| self.masks.get(&id))
-                .and_then(|m| m.compose_bgs.as_ref())
-                .map(|bgs| &bgs[input as usize]);
             match compose_bg {
                 Some(compose_bg) => {
                     Self::encode_pass(
@@ -908,10 +1037,56 @@ impl RenderResources {
         let pong_view = intermediate("pixrupt.pong");
         let tmp_view = intermediate("pixrupt.tmp");
 
+        // Compute scratch: linear, storage-writable, and sampled back by the
+        // copy pass that lands the result in the entry's real output.
+        let store_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pixrupt.store"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: STORE_FORMAT,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let store_view = store_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let compute_bg = |input_view: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("pixrupt.compute_bind_group"),
+                layout: &self.compute_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &self.uniform_buffer,
+                            offset: 0,
+                            size: wgpu::BufferSize::new(UNIFORM_BUFFER_SIZE),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(input_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(&store_view),
+                    },
+                ],
+            })
+        };
+        let compute_bgs = [
+            compute_bg(&source_view),
+            compute_bg(&ping_view),
+            compute_bg(&pong_view),
+        ];
+
         self.targets = Some(StackTargets {
             source_bg: self.make_bind_group(device, &source_view),
             ping_bg: self.make_bind_group(device, &ping_view),
             pong_bg: self.make_bind_group(device, &pong_view),
+            store_bg: self.make_bind_group(device, &store_view),
+            compute_bgs,
             source_view,
             ping_view,
             pong_view,
