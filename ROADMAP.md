@@ -429,7 +429,7 @@ so the same run is processed `run_len` times over.
 
 **Fixes, in order of payoff:**
 
-- **One invocation per row (or column), not per pixel.** The algorithmic fix,
+- **DONE — One invocation per row (or column), not per pixel.** The algorithmic fix,
   and the one that removes the redundancy: a per-row invocation walks the line
   once, finds each run once, sorts it once, and writes the results. That is a
   factor of `run_len` less work — around two orders of magnitude at default
@@ -437,6 +437,15 @@ so the same run is processed `run_len` times over.
   `w * h` (8 bytes per pixel: packed colour + key) is the simple choice, or
   workgroup shared memory for lines short enough to fit its 16 KB budget.
   Dispatch becomes `lines / workgroup_size` instead of a 2-D tile grid.
+  *Landed:* a `vec2<u32>` (packed colour + bitcast key) scratch buffer per
+  pixel, `ComputeDispatch::PerLine` so the renderer picks the 1-D dispatch
+  without knowing the effect, and a stable insertion sort per run — which
+  reproduces the per-pixel version's permutation exactly, so all three
+  `pixelsort*.png` baselines passed untouched. Measured 950ms -> 260ms per
+  frame at 1920x1080 on lavapipe (3.7x). Less than the two orders of magnitude
+  predicted above: the sort itself is now the cost, not the run walking, and
+  per-line parallelism is far narrower (1080 invocations instead of 2M), which
+  matters more on a wide GPU than on software Vulkan.
 - **Precompute the sort key into its own texture.** A cheap fully-parallel
   pass writes one scalar per pixel (`R32Float`), so the walk and the sort read
   a single channel instead of re-deriving luma/saturation/hue from RGB on

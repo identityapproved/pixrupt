@@ -896,6 +896,18 @@ impl ParamSpec {
 // Effect dispatch.
 // ---------------------------------------------------------------------------
 
+/// How a compute effect wants its invocations laid out. The renderer turns
+/// this into a `dispatch_workgroups` call without knowing which effect it is.
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum ComputeDispatch {
+    /// One invocation per pixel, over a 2-D tile grid.
+    PerPixel,
+    /// One invocation per image line — a row, or a column if the effect reads
+    /// its axis parameter that way. Dispatched 1-D over the longer edge, so
+    /// the shader must ignore lines past its own axis length.
+    PerLine,
+}
+
 /// Tag identifying each effect, independent of its parameters. Drives the
 /// dropdown, the per-kind pipeline lookup in the renderer, and shader
 /// selection. `label` is the styled UI id; `subtitle` is the plain name.
@@ -1127,6 +1139,16 @@ impl EffectKind {
     /// project file from a newer pixrupt).
     pub fn from_slug(s: &str) -> Option<EffectKind> {
         EffectKind::ALL.into_iter().find(|k| k.slug() == s)
+    }
+
+    /// Invocation layout a compute effect wants. The renderer matches on this
+    /// rather than on the kind, so effect-specific knowledge stays here.
+    pub fn compute_dispatch(self) -> ComputeDispatch {
+        match self {
+            // Pixel sort works a whole line at a time (see the shader).
+            EffectKind::PixelSort => ComputeDispatch::PerLine,
+            _ => ComputeDispatch::PerPixel,
+        }
     }
 
     /// Whether this effect runs as a compute dispatch instead of a fragment

@@ -6,14 +6,19 @@
 //
 // This is a compute effect, not a fragment one, because a fragment invocation
 // can only write its own pixel while sorting moves a pixel to a position
-// determined by the whole run. Each invocation handles one pixel: it walks its
-// run, computes its own rank inside it, and *scatters* itself to
-// `run_start + rank`. Ranks within a run are a permutation, so every
-// destination is written exactly once and no scratch memory is needed.
+// decided by its whole run.
 //
-// Run boundaries are threshold-based only, so every member of a run derives
-// the same span. `max_run` bounds the walk (and drops over-long runs back to
-// passthrough), which is what keeps the cost per pixel bounded.
+// One invocation per *line* (a row, or a column when the axis is vertical).
+// The line is copied once into this invocation's slice of the scratch buffer
+// as (packed colour, key), runs are found in a single left-to-right walk and
+// insertion-sorted in place, then the slice is written back to the output.
+//
+// The obvious alternative - one invocation per pixel, each finding its own run
+// and computing its own rank - was what shipped first, and it is the reason
+// this rewrite exists (ROADMAP v0.6.x): it costs about `3 * max_run` texture
+// loads per pixel and re-does the same run's work once per member. Per line,
+// each run is walked once and sorted once, and every pixel is read and written
+// exactly once.
 
 struct Uniforms {
     // 0.0 = sort along rows, 1.0 = sort along columns.
@@ -25,7 +30,7 @@ struct Uniforms {
     mode: f32,
     threshold: f32,
     // Runs shorter than this are left alone; runs longer than this are left
-    // alone too (and bound the per-pixel walk).
+    // alone too.
     min_run: f32,
     max_run: f32,
     // 1.0 reverses the sort direction.
@@ -36,6 +41,9 @@ struct Uniforms {
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var out_tex: texture_storage_2d<rgba8unorm, write>;
+// Scratch: one (packed colour, bitcast key) pair per pixel. Each invocation
+// owns the contiguous slice for its own line, so no synchronization is needed.
+@group(0) @binding(3) var<storage, read_write> scratch: array<vec2<u32>>;
 
 const LUMA: vec3<f32> = vec3<f32>(0.299, 0.587, 0.114);
 
@@ -73,86 +81,88 @@ fn at(i: i32, line: i32) -> vec2<i32> {
     return vec2<i32>(line, i);
 }
 
-fn key_at(i: i32, line: i32) -> f32 {
-    return key_of(textureLoad(tex, at(i, line), 0).rgb);
-}
-
-// Whether position `i` belongs to a run (its key is on the selected side of
-// the threshold).
-fn in_run(i: i32, line: i32) -> bool {
-    let k = key_at(i, line);
+// Whether a key sits on the selected side of the threshold.
+fn in_run(k: f32) -> bool {
     if (u.mode < 0.5) {
         return k >= u.threshold;
     }
     return k <= u.threshold;
 }
 
-@compute @workgroup_size(8, 8, 1)
+// Stable insertion sort of `scratch[base+lo ..= base+hi]` by key. Stable, and
+// ties keep their original order, which is what the per-pixel version's
+// index tie-break did - so this produces the same permutation.
+fn sort_range(base: u32, lo: i32, hi: i32) {
+    for (var a = lo + 1; a <= hi; a++) {
+        let v = scratch[base + u32(a)];
+        let vk = bitcast<f32>(v.y);
+        var b = a - 1;
+        loop {
+            if (b < lo) {
+                break;
+            }
+            let w = scratch[base + u32(b)];
+            let wk = bitcast<f32>(w.y);
+            var shift = wk > vk;
+            if (u.reverse >= 0.5) {
+                shift = wk < vk;
+            }
+            if (!shift) {
+                break;
+            }
+            scratch[base + u32(b + 1)] = w;
+            b -= 1;
+        }
+        scratch[base + u32(b + 1)] = v;
+    }
+}
+
+@compute @workgroup_size(64, 1, 1)
 fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let dims = vec2<i32>(textureDimensions(tex));
-    let pos = vec2<i32>(gid.xy);
-    if (pos.x >= dims.x || pos.y >= dims.y) {
-        return;
-    }
-    let color = textureLoad(tex, pos, 0);
-
-    // Coordinates along / across the sort axis.
-    var i = pos.x;
-    var line = pos.y;
+    let line = i32(gid.x);
+    // Rows: one invocation per row, each `dims.x` long. Columns: the reverse.
+    var lines = dims.y;
     var len = dims.x;
     if (u.axis >= 0.5) {
-        i = pos.y;
-        line = pos.x;
+        lines = dims.x;
         len = dims.y;
     }
+    if (line >= lines) {
+        return;
+    }
+    // Slices are `len` apart, so they tile the `width * height` buffer exactly
+    // for either axis.
+    let base = u32(line * len);
 
+    // Read the line once, keeping the key alongside the colour so the sort
+    // never re-derives it.
+    for (var i = 0; i < len; i++) {
+        let c = textureLoad(tex, at(i, line), 0);
+        scratch[base + u32(i)] = vec2<u32>(pack4x8unorm(c), bitcast<u32>(key_of(c.rgb)));
+    }
+
+    // Walk the line once, sorting each qualifying run in place.
     let cap = i32(clamp(u.max_run, 2.0, 4096.0));
-    if (!in_run(i, line)) {
-        textureStore(out_tex, pos, color);
-        return;
-    }
-
-    // Walk to both ends of the run, giving up (passthrough) once it is longer
-    // than the cap — that bound is what keeps this shader affordable.
-    var lo = i;
-    while (lo > 0 && in_run(lo - 1, line)) {
-        lo -= 1;
-        if (i - lo > cap) {
-            textureStore(out_tex, pos, color);
-            return;
-        }
-    }
-    var hi = i;
-    while (hi < len - 1 && in_run(hi + 1, line)) {
-        hi += 1;
-        if (hi - lo > cap) {
-            textureStore(out_tex, pos, color);
-            return;
-        }
-    }
-
-    let run_len = hi - lo + 1;
-    if (run_len < i32(max(u.min_run, 2.0))) {
-        textureStore(out_tex, pos, color);
-        return;
-    }
-
-    // Rank = how many run members sort before this pixel. Ties break on
-    // position, so ranks are unique and the scatter is a permutation.
-    let mine = key_at(i, line);
-    var rank = 0;
-    for (var j = lo; j <= hi; j++) {
-        if (j == i) {
+    let shortest = i32(max(u.min_run, 2.0));
+    var i = 0;
+    while (i < len) {
+        if (!in_run(bitcast<f32>(scratch[base + u32(i)].y))) {
+            i += 1;
             continue;
         }
-        let k = key_at(j, line);
-        var before = k < mine || (k == mine && j < i);
-        if (u.reverse >= 0.5) {
-            before = k > mine || (k == mine && j < i);
+        var j = i;
+        while (j + 1 < len && in_run(bitcast<f32>(scratch[base + u32(j + 1)].y))) {
+            j += 1;
         }
-        if (before) {
-            rank += 1;
+        let n = j - i + 1;
+        if (n >= shortest && n <= cap) {
+            sort_range(base, i, j);
         }
+        i = j + 1;
     }
-    textureStore(out_tex, at(lo + rank, line), color);
+
+    for (var i = 0; i < len; i++) {
+        textureStore(out_tex, at(i, line), unpack4x8unorm(scratch[base + u32(i)].x));
+    }
 }

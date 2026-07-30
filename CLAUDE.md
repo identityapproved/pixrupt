@@ -41,7 +41,7 @@ The v0.5 brush-mask phase is **complete** (tagged `v0.5.0`): masking is a generi
 
 **Next:** v0.6 — pixel sort + analog pack (see `ROADMAP.md`): compute-pass support (`EffectKind::is_compute()`, storage-texture dispatch in the same encoder — no readback, no CPU stage), then `pxlsrt` (compute), `t4p3`, `m0sh`, `chnlsmr`, `1ntrf3rns`, `gr41n`, `m0blur`. Image processing stays fully GPU; the only planned CPU stage is v0.10 byte corruption, which needs real JPEG/PNG codecs.
 
-**Known issue:** `pxlsrt` as shipped stalls the app on low-power hardware (~`3 * max_run` texture loads per pixel, per frame). ROADMAP.md's **v0.6.x** phase is the required optimization (one invocation per row instead of per pixel; key prepass; cache-and-recompute-on-release) and blocks v0.7. Interim: keep `max_run` low.
+**`pxlsrt` performance:** the first fix of ROADMAP.md's **v0.6.x** phase has landed -- one compute invocation per *line* instead of per pixel, with a `vec2<u32>` scratch buffer (packed colour + key) per pixel, measured 950ms -> 260ms per frame at 1920x1080 on lavapipe with the goldens unchanged. Still the most expensive effect in the app; the remaining v0.6.x items (key prepass, cache-and-recompute-on-release, bounded preview resolution) are the ones that would make it interactive, and still block v0.7.
 
 Dev-machine note: the build laptop (Bay Trail Atom, Void) has no usable hardware Vulkan and wgpu's GL backend is broken on its driver, so it runs on Mesa lavapipe software Vulkan (`mesa-vulkan-lavapipe`). See project memory `gpu-backend-bay-trail`.
 
