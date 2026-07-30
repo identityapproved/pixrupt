@@ -587,6 +587,50 @@ impl Default for WarpMapUniforms {
     }
 }
 
+/// `pxlsrt` — true pixel sort: sorts runs of any length. 32 bytes (two vec4).
+/// Deliberately has no `max_run`: unbounded runs are the effect, and the
+/// shader's counting sort makes them cheap. See [`MicroSortUniforms`] for the
+/// short-runs-only variant this was split from.
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct PixelSortUniforms {
+    /// `0.0` = sort along rows, `1.0` = along columns. f32-encoded choice.
+    pub axis: f32,
+    /// Sort key: `0.0` luma, `1.0` saturation, `2.0` hue.
+    pub key: f32,
+    /// Which side of the threshold forms a run: `0.0` brighter, `1.0` darker.
+    pub mode: f32,
+    /// Key cutoff separating run pixels from untouched ones.
+    pub threshold: f32,
+    /// Runs shorter than this stay put — the knob that stops image noise from
+    /// turning into speckle.
+    pub min_run: f32,
+    /// `1.0` reverses the sort direction.
+    pub reverse: f32,
+    pub _pad: [f32; 2],
+}
+
+impl Default for PixelSortUniforms {
+    fn default() -> Self {
+        Self {
+            axis: 0.0,
+            key: 0.0,
+            mode: 0.0,
+            // Keys are computed on linear (sRGB-decoded) values, so this is
+            // lower than sRGB intuition suggests: 0.25 linear is about 0.54
+            // as displayed, which puts midtones in a run and gives the long
+            // spans the effect is for. A highlights-only default would look
+            // like almost nothing happened.
+            threshold: 0.25,
+            // High enough that photo noise is ignored and only real spans
+            // sort — the difference between smears and speckle.
+            min_run: 24.0,
+            reverse: 0.0,
+            _pad: [0.0; 2],
+        }
+    }
+}
+
 /// `t4p3` — analog tape. 32 bytes (two vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
@@ -699,11 +743,11 @@ impl Default for InterferenceUniforms {
     }
 }
 
-/// `pxlsrt` — pixel sort. 32 bytes (two vec4). The first compute effect: see
+/// `m1cr0srt` — micro sort. 32 bytes (two vec4). The first compute effect: see
 /// `shaders/pixelsort.wgsl` for why sorting cannot be a fragment pass.
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
-pub struct PixelSortUniforms {
+pub struct MicroSortUniforms {
     /// `0.0` = sort along rows, `1.0` = along columns. f32-encoded choice.
     pub axis: f32,
     /// Sort key: `0.0` luma, `1.0` saturation, `2.0` hue.
@@ -722,7 +766,7 @@ pub struct PixelSortUniforms {
     pub _pad: f32,
 }
 
-impl Default for PixelSortUniforms {
+impl Default for MicroSortUniforms {
     fn default() -> Self {
         Self {
             axis: 0.0,
@@ -935,6 +979,7 @@ pub enum EffectKind {
     BloomBurn,
     SliceRepeat,
     WarpMap,
+    MicroSort,
     PixelSort,
     Tape,
     Grain,
@@ -975,6 +1020,7 @@ impl EffectKind {
                 EffectKind::Warp,
                 EffectKind::SliceRepeat,
                 EffectKind::WarpMap,
+                EffectKind::MicroSort,
                 EffectKind::PixelSort,
             ],
         ),
@@ -1000,7 +1046,7 @@ impl EffectKind {
 
     /// All effects, in dropdown order. `None` (passthrough) leads — it is the
     /// startup default and the "no effect" choice.
-    pub const ALL: [EffectKind; 27] = [
+    pub const ALL: [EffectKind; 28] = [
         EffectKind::None,
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
@@ -1023,6 +1069,7 @@ impl EffectKind {
         EffectKind::BloomBurn,
         EffectKind::SliceRepeat,
         EffectKind::WarpMap,
+        EffectKind::MicroSort,
         EffectKind::PixelSort,
         EffectKind::Tape,
         EffectKind::Grain,
@@ -1055,6 +1102,7 @@ impl EffectKind {
             EffectKind::BloomBurn => "bl00mbrn",
             EffectKind::SliceRepeat => "sl1c3rpt",
             EffectKind::WarpMap => "w4rpm4p",
+            EffectKind::MicroSort => "m1cr0srt",
             EffectKind::PixelSort => "pxlsrt",
             EffectKind::Tape => "t4p3",
             EffectKind::Grain => "gr41n",
@@ -1088,6 +1136,7 @@ impl EffectKind {
             EffectKind::BloomBurn => "bloom burn",
             EffectKind::SliceRepeat => "slice repeat",
             EffectKind::WarpMap => "painted warp map",
+            EffectKind::MicroSort => "micro sort",
             EffectKind::PixelSort => "pixel sort",
             EffectKind::Tape => "analog tape",
             EffectKind::Grain => "grain",
@@ -1121,6 +1170,7 @@ impl EffectKind {
             EffectKind::BloomBurn => include_str!("../shaders/bloomburn.wgsl"),
             EffectKind::SliceRepeat => include_str!("../shaders/slicerepeat.wgsl"),
             EffectKind::WarpMap => include_str!("../shaders/warpmap.wgsl"),
+            EffectKind::MicroSort => include_str!("../shaders/microsort.wgsl"),
             EffectKind::PixelSort => include_str!("../shaders/pixelsort.wgsl"),
             EffectKind::Tape => include_str!("../shaders/tape.wgsl"),
             EffectKind::Grain => include_str!("../shaders/grain.wgsl"),
@@ -1146,7 +1196,7 @@ impl EffectKind {
     pub fn compute_dispatch(self) -> ComputeDispatch {
         match self {
             // Pixel sort works a whole line at a time (see the shader).
-            EffectKind::PixelSort => ComputeDispatch::PerLine,
+            EffectKind::MicroSort | EffectKind::PixelSort => ComputeDispatch::PerLine,
             _ => ComputeDispatch::PerPixel,
         }
     }
@@ -1158,7 +1208,7 @@ impl EffectKind {
     /// genuinely cannot express the work (pixel sort moves a pixel to a
     /// position decided by its whole run).
     pub fn is_compute(self) -> bool {
-        matches!(self, EffectKind::PixelSort)
+        matches!(self, EffectKind::MicroSort | EffectKind::PixelSort)
     }
 
     /// Whether this effect consumes the entry's painted texture as a warp /
@@ -1193,6 +1243,7 @@ impl EffectKind {
             EffectKind::BloomBurn => Effect::BloomBurn(Default::default()),
             EffectKind::SliceRepeat => Effect::SliceRepeat(Default::default()),
             EffectKind::WarpMap => Effect::WarpMap(Default::default()),
+            EffectKind::MicroSort => Effect::MicroSort(Default::default()),
             EffectKind::PixelSort => Effect::PixelSort(Default::default()),
             EffectKind::Tape => Effect::Tape(Default::default()),
             EffectKind::Grain => Effect::Grain(Default::default()),
@@ -1305,7 +1356,7 @@ impl EffectKind {
             ParamSpec::slider("strength", "Strength", 0, -0.5, 0.5).scales(),
             ParamSpec::slider("spread", "Spread", 1, 0.005, 0.1),
         ];
-        const PIXEL_SORT: &[ParamSpec] = &[
+        const MICRO_SORT: &[ParamSpec] = &[
             ParamSpec::choice("axis", "Axis", 0, &["Horizontal", "Vertical"]),
             ParamSpec::choice("key", "Sort by", 1, &["Luma", "Saturation", "Hue"]),
             ParamSpec::choice("mode", "Runs", 2, &["Brighter than", "Darker than"]),
@@ -1315,6 +1366,14 @@ impl EffectKind {
                 .scales()
                 .rand(32.0, 256.0),
             ParamSpec::toggle("reverse", "Reverse", 6),
+        ];
+        const PIXEL_SORT: &[ParamSpec] = &[
+            ParamSpec::choice("axis", "Axis", 0, &["Horizontal", "Vertical"]),
+            ParamSpec::choice("key", "Sort by", 1, &["Luma", "Saturation", "Hue"]),
+            ParamSpec::choice("mode", "Runs", 2, &["Brighter than", "Darker than"]),
+            ParamSpec::slider("threshold", "Threshold", 3, 0.0, 1.0).rand(0.2, 0.8),
+            ParamSpec::slider("min_run", "Min run", 4, 2.0, 256.0).rand(8.0, 64.0),
+            ParamSpec::toggle("reverse", "Reverse", 5),
         ];
         const TAPE: &[ParamSpec] = &[
             ParamSpec::slider("bleed", "Chroma bleed", 0, 0.0, 0.1).scales(),
@@ -1365,6 +1424,7 @@ impl EffectKind {
             EffectKind::BloomBurn => BLOOM_BURN,
             EffectKind::SliceRepeat => SLICE_REPEAT,
             EffectKind::WarpMap => WARP_MAP,
+            EffectKind::MicroSort => MICRO_SORT,
             EffectKind::PixelSort => PIXEL_SORT,
             EffectKind::Tape => TAPE,
             EffectKind::Grain => GRAIN,
@@ -1426,6 +1486,7 @@ pub enum Effect {
     BloomBurn(BloomBurnUniforms),
     SliceRepeat(SliceRepeatUniforms),
     WarpMap(WarpMapUniforms),
+    MicroSort(MicroSortUniforms),
     PixelSort(PixelSortUniforms),
     Tape(TapeUniforms),
     Grain(GrainUniforms),
@@ -1466,6 +1527,7 @@ impl Effect {
             Effect::BloomBurn(_) => EffectKind::BloomBurn,
             Effect::SliceRepeat(_) => EffectKind::SliceRepeat,
             Effect::WarpMap(_) => EffectKind::WarpMap,
+            Effect::MicroSort(_) => EffectKind::MicroSort,
             Effect::PixelSort(_) => EffectKind::PixelSort,
             Effect::Tape(_) => EffectKind::Tape,
             Effect::Grain(_) => EffectKind::Grain,
@@ -1500,6 +1562,7 @@ impl Effect {
             Effect::BloomBurn(u) => bytemuck::bytes_of(u),
             Effect::SliceRepeat(u) => bytemuck::bytes_of(u),
             Effect::WarpMap(u) => bytemuck::bytes_of(u),
+            Effect::MicroSort(u) => bytemuck::bytes_of(u),
             Effect::PixelSort(u) => bytemuck::bytes_of(u),
             Effect::Tape(u) => bytemuck::bytes_of(u),
             Effect::Grain(u) => bytemuck::bytes_of(u),
@@ -1534,6 +1597,7 @@ impl Effect {
             Effect::BloomBurn(u) => bytemuck::bytes_of_mut(u),
             Effect::SliceRepeat(u) => bytemuck::bytes_of_mut(u),
             Effect::WarpMap(u) => bytemuck::bytes_of_mut(u),
+            Effect::MicroSort(u) => bytemuck::bytes_of_mut(u),
             Effect::PixelSort(u) => bytemuck::bytes_of_mut(u),
             Effect::Tape(u) => bytemuck::bytes_of_mut(u),
             Effect::Grain(u) => bytemuck::bytes_of_mut(u),

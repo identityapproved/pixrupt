@@ -239,13 +239,13 @@ fn golden_images() {
             mask: Some(1),
         }],
     ));
-    // Compute path at parameters that actually sort: the default `max_run`
+    // Micro sort at parameters that actually sort: the default `max_run`
     // rejects the fixture's long smooth gradients, so this case widens the
-    // run cap and drops the threshold to make the streaks visible.
+    // run cap and drops the threshold to make the speckle visible.
     cases.push((
-        "pixelsort_strong".into(),
-        vec![EffectInstance::unmasked(Effect::PixelSort(
-            effects::PixelSortUniforms {
+        "microsort_strong".into(),
+        vec![EffectInstance::unmasked(Effect::MicroSort(
+            effects::MicroSortUniforms {
                 threshold: 0.35,
                 min_run: 2.0,
                 max_run: 400.0,
@@ -253,12 +253,53 @@ fn golden_images() {
             },
         ))],
     ));
+    // The same parameters through `m1cr0srt`, which must leave long runs
+    // untouched because a full-width run exceeds its cap. Pins the contract
+    // that separates the two sort effects.
+    cases.push((
+        "microsort_whole_line".into(),
+        vec![EffectInstance::unmasked(Effect::MicroSort(
+            effects::MicroSortUniforms {
+                threshold: 0.0,
+                min_run: 24.0,
+                ..Default::default()
+            },
+        ))],
+    ));
+    // The decisive case for the split: a threshold of 0 puts every pixel in a
+    // run, so each line is one full-width span. `pxlsrt` sorts it end to end
+    // (long smears); `m1cr0srt` above skips it as over-long.
+    cases.push((
+        "pixelsort_whole_line".into(),
+        vec![EffectInstance::unmasked(Effect::PixelSort(
+            effects::PixelSortUniforms {
+                threshold: 0.0,
+                min_run: 24.0,
+                ..Default::default()
+            },
+        ))],
+    ));
+    // Vertical axis with the hue key, reversed: covers the column path, the
+    // branchiest key, and the mirrored bucket index in one case.
+    cases.push((
+        "pixelsort_vertical_hue".into(),
+        vec![EffectInstance::unmasked(Effect::PixelSort(
+            effects::PixelSortUniforms {
+                axis: 1.0,
+                key: 2.0,
+                threshold: 0.2,
+                min_run: 8.0,
+                reverse: 1.0,
+                ..Default::default()
+            },
+        ))],
+    ));
     // Compute + mask: a compute entry must still compose through its mask
     // (dispatch -> copy into tmp -> mix), so the sort lands on one half only.
     cases.push((
-        "pixelsort_masked".into(),
+        "microsort_masked".into(),
         vec![EffectInstance {
-            effect: Effect::PixelSort(effects::PixelSortUniforms {
+            effect: Effect::MicroSort(effects::MicroSortUniforms {
                 threshold: 0.35,
                 min_run: 2.0,
                 max_run: 400.0,

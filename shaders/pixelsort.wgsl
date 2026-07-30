@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// pxlsrt - pixel sort: find runs of contiguous pixels whose key (luma /
-// saturation / hue) sits on the chosen side of a threshold, and sort each run
-// by that key. The classic glitch-art smear.
+// pxlsrt - pixel sort, the real thing: find runs of contiguous pixels whose key
+// (luma / saturation / hue) sits on the chosen side of a threshold, and sort
+// every run by that key regardless of how long it is. Long runs are the point -
+// they are what produce the smooth banded smears the effect is known for.
 //
-// This is a compute effect, not a fragment one, because a fragment invocation
-// can only write its own pixel while sorting moves a pixel to a position
-// decided by its whole run.
+// The sort is a 256-bucket counting sort, not a comparison sort, which is what
+// makes unbounded run lengths affordable: cost is O(n) in the run length rather
+// than O(n^2), so a run spanning the whole line costs the same per pixel as a
+// short one. Keys are all normalized to 0..1 and derive from 8-bit colour, so
+// 256 buckets is effectively exact; within a bucket the original order is kept,
+// making the sort stable.
 //
-// One invocation per *line* (a row, or a column when the axis is vertical).
-// The line is copied once into this invocation's slice of the scratch buffer
-// as (packed colour, key), runs are found in a single left-to-right walk and
-// insertion-sorted in place, then the slice is written back to the output.
+// One invocation per line (a row, or a column when the axis is vertical). The
+// line is read once into this invocation's slice of the scratch buffer, then
+// each pixel is written straight to its sorted destination in the output - so
+// no second scratch region is needed for the scatter.
 //
-// The obvious alternative - one invocation per pixel, each finding its own run
-// and computing its own rank - was what shipped first, and it is the reason
-// this rewrite exists (ROADMAP v0.6.x): it costs about `3 * max_run` texture
-// loads per pixel and re-does the same run's work once per member. Per line,
-// each run is walked once and sorted once, and every pixel is read and written
-// exactly once.
+// See `m1cr0srt` for the opposite behaviour: sort only short runs and pass long
+// ones through, which speckles rather than smears.
 
 struct Uniforms {
     // 0.0 = sort along rows, 1.0 = sort along columns.
@@ -29,13 +29,14 @@ struct Uniforms {
     // 1.0 = darker/less.
     mode: f32,
     threshold: f32,
-    // Runs shorter than this are left alone; runs longer than this are left
-    // alone too.
+    // Runs shorter than this are left alone - this is the knob that keeps
+    // image noise from turning into speckle. There is deliberately no upper
+    // bound: unbounded runs are the effect.
     min_run: f32,
-    max_run: f32,
     // 1.0 reverses the sort direction.
     reverse: f32,
     _p0: f32,
+    _p1: f32,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -46,7 +47,11 @@ struct Uniforms {
 @group(0) @binding(3) var<storage, read_write> scratch: array<vec2<u32>>;
 
 const LUMA: vec3<f32> = vec3<f32>(0.299, 0.587, 0.114);
+const BUCKETS: i32 = 256;
 
+// Keys run 0..1. Note the input texture is sRGB, so `textureLoad` hands us
+// *linear* values and every key is computed in linear space - a threshold reads
+// darker than the same number would in sRGB.
 fn key_of(c: vec3<f32>) -> f32 {
     let hi = max(c.r, max(c.g, c.b));
     let lo = min(c.r, min(c.g, c.b));
@@ -89,32 +94,13 @@ fn in_run(k: f32) -> bool {
     return k <= u.threshold;
 }
 
-// Stable insertion sort of `scratch[base+lo ..= base+hi]` by key. Stable, and
-// ties keep their original order, which is what the per-pixel version's
-// index tie-break did - so this produces the same permutation.
-fn sort_range(base: u32, lo: i32, hi: i32) {
-    for (var a = lo + 1; a <= hi; a++) {
-        let v = scratch[base + u32(a)];
-        let vk = bitcast<f32>(v.y);
-        var b = a - 1;
-        loop {
-            if (b < lo) {
-                break;
-            }
-            let w = scratch[base + u32(b)];
-            let wk = bitcast<f32>(w.y);
-            var shift = wk > vk;
-            if (u.reverse >= 0.5) {
-                shift = wk < vk;
-            }
-            if (!shift) {
-                break;
-            }
-            scratch[base + u32(b + 1)] = w;
-            b -= 1;
-        }
-        scratch[base + u32(b + 1)] = v;
+// Bucket for a key, honouring the reverse flag by mirroring the index.
+fn bucket_of(k: f32) -> i32 {
+    let b = clamp(i32(k * f32(BUCKETS)), 0, BUCKETS - 1);
+    if (u.reverse >= 0.5) {
+        return BUCKETS - 1 - b;
     }
+    return b;
 }
 
 @compute @workgroup_size(64, 1, 1)
@@ -142,27 +128,53 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         scratch[base + u32(i)] = vec2<u32>(pack4x8unorm(c), bitcast<u32>(key_of(c.rgb)));
     }
 
-    // Walk the line once, sorting each qualifying run in place.
-    let cap = i32(clamp(u.max_run, 2.0, 4096.0));
+    var counts: array<u32, 256>;
     let shortest = i32(max(u.min_run, 2.0));
     var i = 0;
     while (i < len) {
-        if (!in_run(bitcast<f32>(scratch[base + u32(i)].y))) {
+        let here = scratch[base + u32(i)];
+        if (!in_run(bitcast<f32>(here.y))) {
+            textureStore(out_tex, at(i, line), unpack4x8unorm(here.x));
             i += 1;
             continue;
         }
+        // Extend to the end of the run. No cap: length is the effect.
         var j = i;
         while (j + 1 < len && in_run(bitcast<f32>(scratch[base + u32(j + 1)].y))) {
             j += 1;
         }
-        let n = j - i + 1;
-        if (n >= shortest && n <= cap) {
-            sort_range(base, i, j);
+
+        if (j - i + 1 < shortest) {
+            // Too short to be interesting; emit it untouched.
+            for (var k = i; k <= j; k++) {
+                textureStore(out_tex, at(k, line), unpack4x8unorm(scratch[base + u32(k)].x));
+            }
+            i = j + 1;
+            continue;
+        }
+
+        // Counting sort: histogram, exclusive prefix sum, then a stable
+        // scatter straight into the output texture.
+        for (var b = 0; b < BUCKETS; b++) {
+            counts[b] = 0u;
+        }
+        for (var k = i; k <= j; k++) {
+            let b = bucket_of(bitcast<f32>(scratch[base + u32(k)].y));
+            counts[b] += 1u;
+        }
+        var acc = 0u;
+        for (var b = 0; b < BUCKETS; b++) {
+            let c = counts[b];
+            counts[b] = acc;
+            acc += c;
+        }
+        for (var k = i; k <= j; k++) {
+            let e = scratch[base + u32(k)];
+            let b = bucket_of(bitcast<f32>(e.y));
+            let dst = i + i32(counts[b]);
+            counts[b] += 1u;
+            textureStore(out_tex, at(dst, line), unpack4x8unorm(e.x));
         }
         i = j + 1;
-    }
-
-    for (var i = 0; i < len; i++) {
-        textureStore(out_tex, at(i, line), unpack4x8unorm(scratch[base + u32(i)].x));
     }
 }

@@ -6,6 +6,33 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only ""- there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-30 -- split the sorts: m1cr0srt + a true pxlsrt (branch `feat/effects-true-pixel-sort`)
+
+Stacked on `perf/renderer-pixel-sort-rows`, which is still pending review -- merge that one first.
+
+On user report that `pxlsrt` looked like grain/speckle rather than pixel sorting. **This was a design bug in the original effect, not in the per-line rewrite** (the goldens passing unchanged proves the rewrite preserved behaviour): `max_run` was introduced as a cost bound with *skip* semantics -- `n <= cap` -- so runs longer than 96 were passed through untouched while `min_run` of 4 let tiny noisy runs sort. That is exactly inverted. Long runs are what produce pixel sorting's smooth banded smears, and they were the ones being discarded; only the short noisy ones were scrambled, which is why it read as speckle. It was only visible now because the 3.7x speedup finally made the output watchable.
+
+Per the user's request the old look is kept as its own effect rather than deleted. **`pxlsrt` -> `m1cr0srt`** (micro sort), shader renamed to `microsort.wgsl`, behaviour and all three baselines unchanged (the golden renames are pure content-identical renames). Its header now describes the speckle look honestly instead of claiming to be pixel sort.
+
+New **`pxlsrt`** sorts runs of *any* length -- no `max_run` at all, because unbounded runs are the effect. That is affordable thanks to a **256-bucket counting sort** instead of a comparison sort: O(n) per run rather than O(n^2), so a run spanning the whole line costs the same per pixel as a short one. Measured at 1920x1080: whole-line sorting is 261ms/frame, i.e. **the same as m1cr0srt's 260ms while sorting 1920-pixel runs instead of <=96-pixel ones**; the default (thresholded) is 292ms, slightly more because every run pays a 256-bucket prefix sum. Keys are 0..1 and derive from 8-bit colour, so 256 buckets is effectively exact, and within-bucket order is preserved, keeping the sort stable. The scatter writes straight to the output texture, so no second scratch region is needed.
+
+Default threshold is 0.25, not 0.55: keys are computed on **linear** (sRGB-decoded) values, so 0.55 catches only highlights and the effect would look like almost nothing happened -- 0.25 linear is about 0.54 as displayed and puts midtones in a run. Documented in both the shader and the uniform, since it is a genuine trap.
+
+Three goldens for the new effect, including the decisive pair: `pixelsort_whole_line` (threshold 0 -> one full-width run per line -> end-to-end smears, 142731 subpixels changed) and `microsort_whole_line` (same params -> skipped as over-long). Also `pixelsort_vertical_hue`, which covers the column path, the branchiest key, and the mirrored bucket index at once.
+
+**Also found, not fixed here:** a compute effect that passes its input straight through still differs from the source by up to 6/255 per channel, concentrated in the shadows (~4400 pixels of the fixture's darkest fifth vs 11 of the brightest). That is the 8-bit *linear* store hop, and it affects every compute effect. Recorded as a v0.6.x item with a fix that keeps scratch at 8 bytes per pixel.
+
+**Compatibility:** the `pixelsort` slug now means the new effect, so a `.pixrupt` file saved during v0.6 testing will load `pxlsrt` with different-looking output. Acceptable only because v0.6 is untagged -- the "never reuse a kind slug" invariant applies from the tag onward.
+
+- [ ] [`shaders/microsort.wgsl`](shaders/microsort.wgsl) -- renamed from `pixelsort.wgsl`, header rewritten to describe the short-runs-only look; logic unchanged.
+- [ ] [`shaders/pixelsort.wgsl`](shaders/pixelsort.wgsl) -- new shader: unbounded runs, 256-bucket stable counting sort, scatter direct to the output, linear-key note.
+- [ ] [`src/effects.rs`](src/effects.rs) -- `PixelSortUniforms` -> `MicroSortUniforms` and `EffectKind`/`Effect::PixelSort` -> `MicroSort` throughout; new `PixelSortUniforms` (6 params, no `max_run`) + `EffectKind::PixelSort` and all match arms; `ALL` 27 -> 28; `MICRO_SORT` / `PIXEL_SORT` spec tables; both in `is_compute` and `PerLine`.
+- [ ] [`src/golden.rs`](src/golden.rs) -- cases renamed to `microsort_*`; new `microsort_whole_line`, `pixelsort_whole_line`, `pixelsort_vertical_hue`.
+- [ ] `tests/golden/microsort*.png` -- three renamed (content identical) plus the new whole-line case.
+- [ ] `tests/golden/pixelsort*.png` -- three new baselines (default, whole-line, vertical hue).
+- [ ] [`ROADMAP.md`](ROADMAP.md) -- new v0.6.x item for compute colour precision, with the measurement and a fix that avoids widening scratch.
+- [ ] [`CLAUDE.md`](CLAUDE.md) -- effect count 26 -> 27, both sorts in the list, note on why they were split.
+
 ## 2026-07-30 -- pxlsrt: sort per line, not per pixel (branch `perf/renderer-pixel-sort-rows`)
 
 First fix of the v0.6.x optimization phase: the algorithmic one. `pxlsrt` now runs **one compute invocation per line** (row, or column when the axis is vertical) instead of one per pixel. Each invocation copies its line once into its own slice of a new scratch buffer as `vec2<u32>` (packed colour + bitcast key), finds runs in a single left-to-right walk, insertion-sorts each qualifying run in place, then writes the slice back. Every pixel is now read once and written once, and each run is walked and sorted once instead of `run_len` times over.
