@@ -6,7 +6,7 @@ use eframe::egui;
 use eframe::egui_wgpu;
 use eframe::wgpu;
 
-use crate::effects::{Effect, EffectKind};
+use crate::effects::{ComputeDispatch, Effect, EffectKind};
 
 /// CPU-side image awaiting GPU upload (set when a new image is loaded).
 pub struct TextureUpload {
@@ -66,9 +66,17 @@ const UNIFORM_BUFFER_SIZE: u64 = 64;
 /// truncated defensively.
 pub const MAX_STACK: usize = 16;
 
-/// Compute dispatch tile edge; must match `@workgroup_size(N, N, 1)` in every
-/// compute shader.
+/// Tile edge for [`ComputeDispatch::PerPixel`]; must match
+/// `@workgroup_size(N, N, 1)` in those shaders.
 const COMPUTE_WORKGROUP: u32 = 8;
+
+/// Group width for [`ComputeDispatch::PerLine`]; must match
+/// `@workgroup_size(N, 1, 1)` in those shaders.
+const COMPUTE_LINE_GROUP: u32 = 64;
+
+/// Bytes of compute scratch per pixel: one `vec2<u32>` (a packed colour plus a
+/// bitcast key) for the line-sorting shaders.
+const COMPUTE_SCRATCH_STRIDE: u64 = 8;
 
 /// The on-screen + offscreen pipeline pair for one effect. Both use the same
 /// shader and layout; only the color-target format differs.
@@ -98,9 +106,11 @@ struct StackTargets {
     /// Linear (not sRGB) because storage textures cannot be sRGB — see
     /// `upload_texture`.
     store_bg: wgpu::BindGroup,
-    /// Compute bind groups (uniform + input + storage output), one per
-    /// possible entry input, indexed by [`StageInput`] as usize.
-    compute_bgs: [wgpu::BindGroup; 3],
+    /// Compute bind groups (uniform + input + storage output + scratch), one
+    /// per possible entry input, indexed by [`StageInput`] as usize. `None`
+    /// when the image is too large for the device's storage-buffer limit, in
+    /// which case compute entries fall back to a passthrough copy.
+    compute_bgs: Option<[wgpu::BindGroup; 3]>,
     width: u32,
     height: u32,
 }
@@ -352,6 +362,18 @@ impl RenderResources {
                         access: wgpu::StorageTextureAccess::WriteOnly,
                         format: STORE_FORMAT,
                         view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                },
+                // 3: per-pixel scratch. Shared by every compute effect; each
+                // invocation owns a disjoint slice, so no synchronization.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: false },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
                     },
                     count: None,
                 },
@@ -758,31 +780,59 @@ impl RenderResources {
                 ) else {
                     continue;
                 };
-                {
-                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                        label: Some("pixrupt.stack_compute_pass"),
-                        timestamp_writes: None,
-                    });
-                    pass.set_pipeline(compute);
-                    pass.set_bind_group(0, &targets.compute_bgs[input as usize], &[offset]);
-                    pass.dispatch_workgroups(
-                        targets.width.div_ceil(COMPUTE_WORKGROUP),
-                        targets.height.div_ceil(COMPUTE_WORKGROUP),
-                        1,
-                    );
-                }
                 let copy_target = match compose_bg {
                     Some(_) => &targets.tmp_view,
                     None => targets.out_view(i),
                 };
-                Self::encode_pass(
-                    encoder,
-                    "pixrupt.stack_compute_copy",
-                    copy_target,
-                    &identity.offscreen,
-                    &targets.store_bg,
-                    &[0],
-                );
+                match &targets.compute_bgs {
+                    Some(bgs) => {
+                        {
+                            let mut pass =
+                                encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                                    label: Some("pixrupt.stack_compute_pass"),
+                                    timestamp_writes: None,
+                                });
+                            pass.set_pipeline(compute);
+                            pass.set_bind_group(0, &bgs[input as usize], &[offset]);
+                            match kind.compute_dispatch() {
+                                ComputeDispatch::PerPixel => pass.dispatch_workgroups(
+                                    targets.width.div_ceil(COMPUTE_WORKGROUP),
+                                    targets.height.div_ceil(COMPUTE_WORKGROUP),
+                                    1,
+                                ),
+                                // The axis lives in the uniforms, so cover the
+                                // longer edge and let the shader drop the
+                                // lines past its own count.
+                                ComputeDispatch::PerLine => pass.dispatch_workgroups(
+                                    targets
+                                        .width
+                                        .max(targets.height)
+                                        .div_ceil(COMPUTE_LINE_GROUP),
+                                    1,
+                                    1,
+                                ),
+                            }
+                        }
+                        Self::encode_pass(
+                            encoder,
+                            "pixrupt.stack_compute_copy",
+                            copy_target,
+                            &identity.offscreen,
+                            &targets.store_bg,
+                            &[0],
+                        );
+                    }
+                    // No scratch for this image size: pass the input through
+                    // so the rest of the chain still renders.
+                    None => Self::encode_pass(
+                        encoder,
+                        "pixrupt.stack_compute_skipped",
+                        copy_target,
+                        &identity.offscreen,
+                        targets.input_bg(input),
+                        &[0],
+                    ),
+                }
                 if let Some(compose_bg) = compose_bg {
                     Self::encode_pass(
                         encoder,
@@ -1051,7 +1101,21 @@ impl RenderResources {
         });
         let store_view = store_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
-        let compute_bg = |input_view: &wgpu::TextureView| {
+        // Compute scratch. Skipped (with a passthrough fallback at encode
+        // time) when the image needs more than the device allows in one
+        // storage binding — better than silently sorting garbage.
+        let scratch_size = up.width as u64 * up.height as u64 * COMPUTE_SCRATCH_STRIDE;
+        let scratch = (scratch_size <= device.limits().max_storage_buffer_binding_size as u64)
+            .then(|| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("pixrupt.compute_scratch"),
+                    size: scratch_size.max(COMPUTE_SCRATCH_STRIDE),
+                    usage: wgpu::BufferUsages::STORAGE,
+                    mapped_at_creation: false,
+                })
+            });
+
+        let compute_bg = |scratch: &wgpu::Buffer, input_view: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("pixrupt.compute_bind_group"),
                 layout: &self.compute_layout,
@@ -1072,14 +1136,20 @@ impl RenderResources {
                         binding: 2,
                         resource: wgpu::BindingResource::TextureView(&store_view),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: scratch.as_entire_binding(),
+                    },
                 ],
             })
         };
-        let compute_bgs = [
-            compute_bg(&source_view),
-            compute_bg(&ping_view),
-            compute_bg(&pong_view),
-        ];
+        let compute_bgs = scratch.as_ref().map(|buf| {
+            [
+                compute_bg(buf, &source_view),
+                compute_bg(buf, &ping_view),
+                compute_bg(buf, &pong_view),
+            ]
+        });
 
         self.targets = Some(StackTargets {
             source_bg: self.make_bind_group(device, &source_view),

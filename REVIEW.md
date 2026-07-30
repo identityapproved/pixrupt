@@ -6,6 +6,22 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only ""- there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-30 -- pxlsrt: sort per line, not per pixel (branch `perf/renderer-pixel-sort-rows`)
+
+First fix of the v0.6.x optimization phase: the algorithmic one. `pxlsrt` now runs **one compute invocation per line** (row, or column when the axis is vertical) instead of one per pixel. Each invocation copies its line once into its own slice of a new scratch buffer as `vec2<u32>` (packed colour + bitcast key), finds runs in a single left-to-right walk, insertion-sorts each qualifying run in place, then writes the slice back. Every pixel is now read once and written once, and each run is walked and sorted once instead of `run_len` times over.
+
+**Measured 950ms -> 260ms per frame at 1920x1080 on lavapipe (3.7x)**, via a throwaway probe at realistic resolution (the 256x256 golden fixture badly understates it); the probe was removed before committing. That is well short of the ~100x the plan predicted, and the reason is worth recording: the run *walking* was the redundant part and is gone, but the sort itself remains and is now the dominant cost, while per-line work is far narrower in parallelism (1080 invocations instead of 2M) -- which costs little on software Vulkan but would cost more on a wide GPU.
+
+**Correctness is proven, not assumed:** the per-pixel version ranked each member by (key, index), i.e. a stable ascending sort, and a stable insertion sort produces the same permutation -- so all three `pixelsort*.png` baselines passed **unchanged**, with no regeneration. That was the whole point of having them.
+
+Renderer stays generic: the dispatch shape is new effect metadata (`ComputeDispatch::PerPixel` / `PerLine` in `effects.rs`), and `encode_stack` matches on that enum rather than on the kind, so the layering rule holds. The scratch buffer is allocated per image at 8 bytes per pixel and shared by all compute effects; if an image needs more than the device's `max_storage_buffer_binding_size`, the buffer is skipped and compute entries fall back to a passthrough copy so the rest of the chain still renders.
+
+- [ ] [`shaders/pixelsort.wgsl`](shaders/pixelsort.wgsl) -- rewritten: per-line invocation, scratch load pass, single run walk, stable insertion sort, write-back pass.
+- [ ] [`src/effects.rs`](src/effects.rs) -- new `ComputeDispatch` enum + `EffectKind::compute_dispatch()`.
+- [ ] [`src/renderer.rs`](src/renderer.rs) -- scratch storage buffer (binding 3, `COMPUTE_SCRATCH_STRIDE`) with a device-limit guard and passthrough fallback, `COMPUTE_LINE_GROUP`, dispatch shape selected from `ComputeDispatch`, `compute_bgs` now `Option`.
+- [ ] [`ROADMAP.md`](ROADMAP.md) -- v0.6.x first item marked DONE with the measured result and why it fell short of the estimate.
+- [ ] [`CLAUDE.md`](CLAUDE.md) -- known-issue note updated: this fix landed, remaining v0.6.x items still block v0.7.
+
 ## 2026-07-30 -- plan a required pxlsrt optimization phase (branch `feat/effects-grain-blur-moire`)
 
 Kept on this branch rather than its own, since it continues the same perf thread as the m0blur entry below and avoids a pointless REVIEW.md merge conflict against main.
