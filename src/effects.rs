@@ -620,6 +620,85 @@ impl Default for TapeUniforms {
     }
 }
 
+/// `gr41n` — film/tape grain. 32 bytes (two vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct GrainUniforms {
+    /// Blend strength; `0.0` leaves the image untouched.
+    pub amount: f32,
+    /// Grain cell size in pixels (`1.0` = per-pixel, larger clumps it).
+    pub size: f32,
+    /// `0.0` monochrome grain, `1.0` independent per channel.
+    pub mono: f32,
+    /// Blend mode: `0.0` overlay, `1.0` soft light, `2.0` add.
+    pub blend: f32,
+    pub seed: f32,
+    pub _pad: [f32; 3],
+}
+
+impl Default for GrainUniforms {
+    fn default() -> Self {
+        Self {
+            amount: 0.4,
+            size: 1.0,
+            mono: 0.0,
+            blend: 1.0,
+            seed: 3.0,
+            _pad: [0.0; 3],
+        }
+    }
+}
+
+/// `m0blur` — directional motion blur. 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct MotionBlurUniforms {
+    /// Blur direction in radians.
+    pub angle: f32,
+    /// Line length in UV units.
+    pub distance: f32,
+    /// `0.0` symmetric blur, `1.0` one-sided decaying trail.
+    pub fade: f32,
+    /// Tap count, and the effect's cost knob: each tap is a widely-spaced
+    /// texture sample, so this dominates the per-pixel cost.
+    pub samples: f32,
+}
+
+impl Default for MotionBlurUniforms {
+    fn default() -> Self {
+        Self {
+            angle: 0.0,
+            distance: 0.03,
+            fade: 0.0,
+            samples: 8.0,
+        }
+    }
+}
+
+/// `1ntrf3rns` — moire interference grid. 16 bytes (one vec4).
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct InterferenceUniforms {
+    /// Grid frequency in cycles across the image.
+    pub freq_x: f32,
+    pub freq_y: f32,
+    /// Grid rotation in radians — what turns a screen door into moire.
+    pub angle: f32,
+    /// Mix strength.
+    pub amount: f32,
+}
+
+impl Default for InterferenceUniforms {
+    fn default() -> Self {
+        Self {
+            freq_x: 60.0,
+            freq_y: 60.0,
+            angle: 0.15,
+            amount: 0.5,
+        }
+    }
+}
+
 /// `pxlsrt` — pixel sort. 32 bytes (two vec4). The first compute effect: see
 /// `shaders/pixelsort.wgsl` for why sorting cannot be a fragment pass.
 #[repr(C)]
@@ -846,6 +925,9 @@ pub enum EffectKind {
     WarpMap,
     PixelSort,
     Tape,
+    Grain,
+    MotionBlur,
+    Interference,
 }
 
 impl EffectKind {
@@ -884,7 +966,15 @@ impl EffectKind {
                 EffectKind::PixelSort,
             ],
         ),
-        ("analog", &[EffectKind::Tape]),
+        (
+            "analog",
+            &[
+                EffectKind::Tape,
+                EffectKind::Grain,
+                EffectKind::MotionBlur,
+                EffectKind::Interference,
+            ],
+        ),
         (
             "halftone & dither",
             &[
@@ -898,7 +988,7 @@ impl EffectKind {
 
     /// All effects, in dropdown order. `None` (passthrough) leads — it is the
     /// startup default and the "no effect" choice.
-    pub const ALL: [EffectKind; 24] = [
+    pub const ALL: [EffectKind; 27] = [
         EffectKind::None,
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
@@ -923,6 +1013,9 @@ impl EffectKind {
         EffectKind::WarpMap,
         EffectKind::PixelSort,
         EffectKind::Tape,
+        EffectKind::Grain,
+        EffectKind::MotionBlur,
+        EffectKind::Interference,
     ];
 
     /// Styled id shown in the UI.
@@ -952,6 +1045,9 @@ impl EffectKind {
             EffectKind::WarpMap => "w4rpm4p",
             EffectKind::PixelSort => "pxlsrt",
             EffectKind::Tape => "t4p3",
+            EffectKind::Grain => "gr41n",
+            EffectKind::MotionBlur => "m0blur",
+            EffectKind::Interference => "1ntrf3rns",
         }
     }
 
@@ -982,6 +1078,9 @@ impl EffectKind {
             EffectKind::WarpMap => "painted warp map",
             EffectKind::PixelSort => "pixel sort",
             EffectKind::Tape => "analog tape",
+            EffectKind::Grain => "grain",
+            EffectKind::MotionBlur => "motion blur",
+            EffectKind::Interference => "moire",
         }
     }
 
@@ -1012,6 +1111,9 @@ impl EffectKind {
             EffectKind::WarpMap => include_str!("../shaders/warpmap.wgsl"),
             EffectKind::PixelSort => include_str!("../shaders/pixelsort.wgsl"),
             EffectKind::Tape => include_str!("../shaders/tape.wgsl"),
+            EffectKind::Grain => include_str!("../shaders/grain.wgsl"),
+            EffectKind::MotionBlur => include_str!("../shaders/motionblur.wgsl"),
+            EffectKind::Interference => include_str!("../shaders/interference.wgsl"),
         }
     }
 
@@ -1071,6 +1173,9 @@ impl EffectKind {
             EffectKind::WarpMap => Effect::WarpMap(Default::default()),
             EffectKind::PixelSort => Effect::PixelSort(Default::default()),
             EffectKind::Tape => Effect::Tape(Default::default()),
+            EffectKind::Grain => Effect::Grain(Default::default()),
+            EffectKind::MotionBlur => Effect::MotionBlur(Default::default()),
+            EffectKind::Interference => Effect::Interference(Default::default()),
         }
     }
 
@@ -1197,6 +1302,25 @@ impl EffectKind {
             ParamSpec::slider("grain", "Grain", 4, 0.0, 0.4).scales(),
             ParamSpec::seed("seed", "Seed", 5, 100.0),
         ];
+        const GRAIN: &[ParamSpec] = &[
+            ParamSpec::slider("amount", "Amount", 0, 0.0, 1.0).scales(),
+            ParamSpec::slider("size", "Size", 1, 1.0, 16.0),
+            ParamSpec::toggle("mono", "Per channel", 2),
+            ParamSpec::choice("blend", "Blend", 3, &["Overlay", "Soft light", "Add"]),
+            ParamSpec::seed("seed", "Seed", 4, 100.0),
+        ];
+        const MOTION_BLUR: &[ParamSpec] = &[
+            ParamSpec::slider("angle", "Angle (rad)", 0, 0.0, TAU),
+            ParamSpec::slider("distance", "Distance", 1, 0.0, 0.2).scales(),
+            ParamSpec::slider("fade", "Trail", 2, 0.0, 1.0),
+            ParamSpec::slider("samples", "Samples", 3, 2.0, 32.0).rand(4.0, 16.0),
+        ];
+        const INTERFERENCE: &[ParamSpec] = &[
+            ParamSpec::slider("freq_x", "Frequency X", 0, 1.0, 300.0).rand(10.0, 200.0),
+            ParamSpec::slider("freq_y", "Frequency Y", 1, 1.0, 300.0).rand(10.0, 200.0),
+            ParamSpec::slider("angle", "Angle (rad)", 2, 0.0, PI),
+            ParamSpec::slider("amount", "Amount", 3, 0.0, 1.0).scales(),
+        ];
         match self {
             EffectKind::None => &[],
             EffectKind::Chromatic => CHROMATIC,
@@ -1221,6 +1345,9 @@ impl EffectKind {
             EffectKind::WarpMap => WARP_MAP,
             EffectKind::PixelSort => PIXEL_SORT,
             EffectKind::Tape => TAPE,
+            EffectKind::Grain => GRAIN,
+            EffectKind::MotionBlur => MOTION_BLUR,
+            EffectKind::Interference => INTERFERENCE,
         }
     }
 }
@@ -1279,6 +1406,9 @@ pub enum Effect {
     WarpMap(WarpMapUniforms),
     PixelSort(PixelSortUniforms),
     Tape(TapeUniforms),
+    Grain(GrainUniforms),
+    MotionBlur(MotionBlurUniforms),
+    Interference(InterferenceUniforms),
 }
 
 impl Default for Effect {
@@ -1316,6 +1446,9 @@ impl Effect {
             Effect::WarpMap(_) => EffectKind::WarpMap,
             Effect::PixelSort(_) => EffectKind::PixelSort,
             Effect::Tape(_) => EffectKind::Tape,
+            Effect::Grain(_) => EffectKind::Grain,
+            Effect::MotionBlur(_) => EffectKind::MotionBlur,
+            Effect::Interference(_) => EffectKind::Interference,
         }
     }
 
@@ -1347,6 +1480,9 @@ impl Effect {
             Effect::WarpMap(u) => bytemuck::bytes_of(u),
             Effect::PixelSort(u) => bytemuck::bytes_of(u),
             Effect::Tape(u) => bytemuck::bytes_of(u),
+            Effect::Grain(u) => bytemuck::bytes_of(u),
+            Effect::MotionBlur(u) => bytemuck::bytes_of(u),
+            Effect::Interference(u) => bytemuck::bytes_of(u),
         }
     }
 
@@ -1378,6 +1514,9 @@ impl Effect {
             Effect::WarpMap(u) => bytemuck::bytes_of_mut(u),
             Effect::PixelSort(u) => bytemuck::bytes_of_mut(u),
             Effect::Tape(u) => bytemuck::bytes_of_mut(u),
+            Effect::Grain(u) => bytemuck::bytes_of_mut(u),
+            Effect::MotionBlur(u) => bytemuck::bytes_of_mut(u),
+            Effect::Interference(u) => bytemuck::bytes_of_mut(u),
         }
     }
 

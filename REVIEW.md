@@ -3,8 +3,40 @@
 Tracks every file changed, per task, for human review. Newest task on top.
 
 Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
-The boxes are informational only — there is no push guard. Each item links to
+The boxes are informational only ""- there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
+
+## 2026-07-30 -- plan a required pxlsrt optimization phase (branch `feat/effects-grain-blur-moire`)
+
+Kept on this branch rather than its own, since it continues the same perf thread as the m0blur entry below and avoids a pointless REVIEW.md merge conflict against main.
+
+On user report that `pxlsrt` slows/stalls the whole app on a low-power laptop: recorded as a **required v0.6.x phase that blocks v0.7**, not a v1.0 polish item. The measurement written down so nobody has to rediscover it: the shipped shader runs one invocation per pixel, each walking its whole run twice to find both ends and then re-reading every member to compute its rank -- about `3 * max_run` texture loads per pixel, on the order of 600M loads per frame at the default `max_run` of 96 on a 1080p image, redone on every repaint. The deeper problem is redundancy: every member of a run independently rediscovers the same bounds and re-ranks the same members, so each run is processed `run_len` times over.
+
+Four fixes recorded in payoff order: one invocation per _row_ instead of per pixel (the algorithmic fix -- removes the redundancy, roughly two orders of magnitude less work, needs a storage-buffer or workgroup-memory working row and a 1-D dispatch); a key prepass into an `R32Float` texture so the hot loads read one scalar instead of re-deriving luma/saturation/hue; caching the compute output keyed on input + uniform hash and recomputing on the pointer-release signal the undo history already produces (general to every expensive effect, and the biggest win for interactive feel); and a bounded preview resolution, explicitly flagged as a reversal of the v0.3.x decision to drop it, with export staying native. Interim mitigations noted too (lower the default `max_run`, or scale the cap by resolution). The existing `pixelsort*.png` baselines make the rewrite provable, so the plan says to land the algorithm and the caching as separate branches with baselines unchanged.
+
+- [x] [`ROADMAP.md`](ROADMAP.md) -- new v0.6.x optimization phase (cause, four ranked fixes, interim mitigations, verification), `pxlsrt` bullet flagged, v1.0 perf-pass cross-reference, dependency graph updated.
+- [x] [`CLAUDE.md`](CLAUDE.md) -- known-issue note under the status so a fresh session sees it immediately.
+
+## 2026-07-28 -- m0blur cost knob (branch `feat/effects-grain-blur-moire`)
+
+Follow-up to the entry below, on user report that `m0blur` slows the whole app. Confirmed genuine per-frame shader cost, not a repaint bug (the app has no `request_repaint`, so it only redraws on input). The cause is that motion blur's taps are spread over the full blur distance, so unlike the other multi-tap effects -- `bl00mbrn` samples a small radius, `t4p3` a narrow chroma window, both cache-friendly -- every tap lands far from the last and misses the texture cache. 16 taps was hardcoded with no way to trade quality for speed.
+
+Tap count is now a `samples` parameter (2-32, default 8, so the default costs half what it did), plus an early-out that skips the loop entirely when `distance` is ~0 instead of sampling the same texel N times. Fewer taps band into visible ghost copies at large distances, which is a usable glitch look rather than only a downgrade. Same pattern as `pxlsrt`'s `max_run`: the expensive dimension is exposed as a slider instead of being a fixed cost the user cannot see. `motionblur.png` regenerated for the new default; every other baseline unchanged.
+
+- [x] [`shaders/motionblur.wgsl`](shaders/motionblur.wgsl) -- `samples` uniform replaces the hardcoded `TAPS`, dynamic loop bound, zero-distance early-out.
+- [x] [`src/effects.rs`](src/effects.rs) -- `MotionBlurUniforms.samples` (replacing the pad slot), default 8, `Samples` spec entry.
+- [x] [`tests/golden/motionblur.png`](tests/golden/motionblur.png) -- regenerated for the 8-tap default.
+
+## 2026-07-28 -- grain, motion blur, moire (branch `feat/effects-grain-blur-moire`)
+
+Third v0.6 branch: the three remaining single-pass analog effects, grouped like the v0.4 halftone pack because none of them needs anything new -- pure recipe work, renderer untouched. `gr41n` hashes on _pixel cells_ rather than UV so grain size is resolution-independent, quantized by a size slider (1 = per-pixel, larger clumps it), monochrome or per-channel, blended by overlay / soft light (Pegtop's branchless curve) / add with the noise centred so it darkens as much as it lightens. `m0blur` averages 16 taps along an angled line, aspect-corrected so 45 degrees reads as 45 degrees on a non-square image; `fade` slides the span from symmetric ([-0.5, 0.5], camera shake) to a one-sided decaying trail ([-1, 0], a moving object) -- that parameter is the difference between "blurry" and "moving". `1ntrf3rns` beats a rotatable cos*cos grid against the image, rotating about the centre so turning it does not slide it, and *modulates\* rather than overwrites so the image stays readable through the bands; the rotation is the point, since an axis-aligned grid is just a screen door. All three joined the "analog" category. Golden regen added only the three new files, every existing baseline byte-identical.
+
+- [x] [`shaders/grain.wgsl`](shaders/grain.wgsl) -- new shader: cell-quantized seeded hash noise, mono/per-channel, three blend modes.
+- [x] [`shaders/motionblur.wgsl`](shaders/motionblur.wgsl) -- new shader: 16-tap directional line blur, aspect-corrected, symmetric-to-trail weighting.
+- [x] [`shaders/interference.wgsl`](shaders/interference.wgsl) -- new shader: centre-rotated cos\*cos grid modulating the source.
+- [x] [`src/effects.rs`](src/effects.rs) -- `GrainUniforms` / `MotionBlurUniforms` / `InterferenceUniforms`, three `EffectKind` variants + all match arms, `ALL` 24 -> 27, spec tables `GRAIN` / `MOTION_BLUR` / `INTERFERENCE`, "analog" category extended.
+- [x] `tests/golden/grain.png`, `tests/golden/motionblur.png`, `tests/golden/interference.png` -- new baselines (defaults on the fixture).
+- [x] [`CLAUDE.md`](CLAUDE.md) -- effect count 23 -> 26, three effects added to the shipped list.
 
 ## 2026-07-28 -- analog tape effect (branch `feat/effects-analog-tape`)
 
@@ -53,7 +85,7 @@ v0.5 complete; per release discipline: version bump, one-line changelog entry, s
 
 ## 2026-07-26 -- painted warp map effect (branch `feat/effects-warp-accumulate`)
 
-Fifth and last v0.5 branch: `w4rpm4p` (painted warp map), the roadmap's "accumulated w4rp". The entry's brush-painted R8 texture is consumed as a height field: the shader displaces UVs along its gradient (4 taps at `spread` distance), so positive strength pulls the image toward painted ridges (pinch), negative pushes away (bulge); flat regions stay put and strokes accumulate through the existing brush flow. Displacement is bounded by |strength| * 0.5 regardless of edge hardness. Renderer grows a map path: `EffectKind::uses_map()` kinds get pipelines on a 4-binding layout (common three + map at binding 3); `MaskRes` carries map bind groups alongside compose ones; a 1x1 zero map (wgpu zero-init, no write) backs unpainted entries so they render as exact passthrough -- proven by `warpmap.png` being byte-identical to `none.png` while `warpmap_painted.png` (half mask as height field) shows the seam displacement. Map effects skip the mask compose: the paint IS the effect. No main.rs changes -- the existing brush button, upload, and id plumbing just work.
+Fifth and last v0.5 branch: `w4rpm4p` (painted warp map), the roadmap's "accumulated w4rp". The entry's brush-painted R8 texture is consumed as a height field: the shader displaces UVs along its gradient (4 taps at `spread` distance), so positive strength pulls the image toward painted ridges (pinch), negative pushes away (bulge); flat regions stay put and strokes accumulate through the existing brush flow. Displacement is bounded by |strength| \* 0.5 regardless of edge hardness. Renderer grows a map path: `EffectKind::uses_map()` kinds get pipelines on a 4-binding layout (common three + map at binding 3); `MaskRes` carries map bind groups alongside compose ones; a 1x1 zero map (wgpu zero-init, no write) backs unpainted entries so they render as exact passthrough -- proven by `warpmap.png` being byte-identical to `none.png` while `warpmap_painted.png` (half mask as height field) shows the seam displacement. Map effects skip the mask compose: the paint IS the effect. No main.rs changes -- the existing brush button, upload, and id plumbing just work.
 
 - [x] [`shaders/warpmap.wgsl`](shaders/warpmap.wgsl) -- new shader: 4-tap gradient of the painted map, UV displacement along it.
 - [x] [`src/effects.rs`](src/effects.rs) -- `WarpMapUniforms` (strength/spread, one vec4), `EffectKind::WarpMap` + all match arms, `ALL` 21 -> 22, spec table `WARP_MAP`, `EffectKind::uses_map()`, "distortion" category entry.
@@ -160,377 +192,377 @@ Second half of the v0.3.x safety net: pin the compiler so goldens, clippy, and f
 
 - [x] [`rust-toolchain.toml`](rust-toolchain.toml) -- new; channel 1.96.0, components rustfmt + clippy.
 
-## 2026-07-25 — golden-image harness (branch `test/effects-golden-harness`)
+## 2026-07-25 ""- golden-image harness (branch `test/effects-golden-harness`)
 
-The v0.3.x pre-keystone safety net from `ROADMAP.md`: render every effect at default params over a committed 256×256 fixture, read pixels back off the GPU, compare against baseline PNGs with a small tolerance (per-channel diff ≤ 2, ≤ 0.2% bad pixels — step-edge effects can flip whole pixels on driver float variance). `UPDATE_GOLDEN=1 cargo test golden` regenerates. Lives as a test-only `src/golden.rs` module (crate is a binary without a lib target, so `tests/golden.rs` can't import the renderer); `tests/` holds only the fixture and baselines. Baselines generated on lavapipe.
+The v0.3.x pre-keystone safety net from `ROADMAP.md`: render every effect at default params over a committed 256×256 fixture, read pixels back off the GPU, compare against baseline PNGs with a small tolerance (per-channel diff "�� 2, "�� 0.2% bad pixels ""- step-edge effects can flip whole pixels on driver float variance). `UPDATE_GOLDEN=1 cargo test golden` regenerates. Lives as a test-only `src/golden.rs` module (crate is a binary without a lib target, so `tests/golden.rs` can't import the renderer); `tests/` holds only the fixture and baselines. Baselines generated on lavapipe.
 
-- [x] [`src/golden.rs`](src/golden.rs) — new test-only module: deterministic fixture generator, headless wgpu device, render→readback→compare loop, `UPDATE_GOLDEN` regen path.
-- [x] [`src/main.rs`](src/main.rs) — register `#[cfg(test)] mod golden`.
-- [x] [`src/renderer.rs`](src/renderer.rs) — `upload_texture` widened to `pub(crate)` so the harness can feed the fixture directly.
-- [x] [`src/effects.rs`](src/effects.rs) — `EffectKind` derives `Debug` (golden filenames); pre-existing rustfmt drift in `scalable()` folded in.
-- [x] [`tests/fixtures/input.png`](tests/fixtures/input.png) — committed fixture: gradients + disc + ring + checker + noise band.
-- [x] `tests/golden/*.png` — 19 baseline images, one per effect (incl. `none` passthrough).
+- [x] [`src/golden.rs`](src/golden.rs) ""- new test-only module: deterministic fixture generator, headless wgpu device, render"�-readback"�-compare loop, `UPDATE_GOLDEN` regen path.
+- [x] [`src/main.rs`](src/main.rs) ""- register `#[cfg(test)] mod golden`.
+- [x] [`src/renderer.rs`](src/renderer.rs) ""- `upload_texture` widened to `pub(crate)` so the harness can feed the fixture directly.
+- [x] [`src/effects.rs`](src/effects.rs) ""- `EffectKind` derives `Debug` (golden filenames); pre-existing rustfmt drift in `scalable()` folded in.
+- [x] [`tests/fixtures/input.png`](tests/fixtures/input.png) ""- committed fixture: gradients + disc + ring + checker + noise band.
+- [x] `tests/golden/*.png` ""- 19 baseline images, one per effect (incl. `none` passthrough).
 
-## 2026-07-25 — merge external plan into roadmap (branch `docs/meta-roadmap-merge`)
+## 2026-07-25 ""- merge external plan into roadmap (branch `docs/meta-roadmap-merge`)
 
-Fold the useful parts of an externally written plan (files.zip: pixrupt-plan.md + throwie-footprint.md) into `ROADMAP.md`, treating the current GPU-first codebase as source of truth. Adopted: golden-image regression harness + toolchain pin as a pre-v0.4 safety net; declarative param specs (generated UI, seed as first-class param kind) folded into the v0.4 keystone; release discipline (0.x tags + one-line CHANGELOG); seeded-reproducibility design principle; new effects folded into existing phases — grain `gr41n` + motion blur `m0blur` into v0.6, print & texture pack (`3r0d3` erosion, `$k3tch` sketch, `hlft` upgrades, `c4m0` camo generator w/ "new canvas" source, `d$trss` distress, chrome/gold/steel `lut` ramps) into v0.8. Dropped as already-covered or contradicting the codebase: CPU-first effect model, preview-downscale pipeline, one-screen UX phase, squash-merge workflow.
+Fold the useful parts of an externally written plan (files.zip: pixrupt-plan.md + throwie-footprint.md) into `ROADMAP.md`, treating the current GPU-first codebase as source of truth. Adopted: golden-image regression harness + toolchain pin as a pre-v0.4 safety net; declarative param specs (generated UI, seed as first-class param kind) folded into the v0.4 keystone; release discipline (0.x tags + one-line CHANGELOG); seeded-reproducibility design principle; new effects folded into existing phases ""- grain `gr41n` + motion blur `m0blur` into v0.6, print & texture pack (`3r0d3` erosion, `$k3tch` sketch, `hlft` upgrades, `c4m0` camo generator w/ "new canvas" source, `d$trss` distress, chrome/gold/steel `lut` ramps) into v0.8. Dropped as already-covered or contradicting the codebase: CPU-first effect model, preview-downscale pipeline, one-screen UX phase, squash-merge workflow.
 
-- [ ] [`ROADMAP.md`](ROADMAP.md) — new "Release discipline" section, seeded-reproducibility principle, v0.3.x golden-harness phase, v0.4 param-spec architecture + shipped-early note, v0.6/v0.8 effect additions, updated current-state (18 effects) and dependency graph.
-- [ ] [`CLAUDE.md`](CLAUDE.md) — "Next" now points at the v0.3.x golden harness before the v0.4 keystone, and the keystone gains the param-spec refactor.
+- [ ] [`ROADMAP.md`](ROADMAP.md) ""- new "Release discipline" section, seeded-reproducibility principle, v0.3.x golden-harness phase, v0.4 param-spec architecture + shipped-early note, v0.6/v0.8 effect additions, updated current-state (18 effects) and dependency graph.
+- [ ] [`CLAUDE.md`](CLAUDE.md) ""- "Next" now points at the v0.3.x golden harness before the v0.4 keystone, and the keystone gains the param-spec refactor.
 
-## 2026-07-17 — hide dead multiplier (branch `feat/effects-expand`)
+## 2026-07-17 ""- hide dead multiplier (branch `feat/effects-expand`)
 
-The global Multiplier is a no-op for effects whose only params are levels/counts/locations (dither `levels`, threshold `cutoff`, mirror `position`) — `scaled()` leaves them untouched — so it read as broken. Add `Effect::scalable()` and only show the Multiplier when the active effect actually has a magnitude to scale.
+The global Multiplier is a no-op for effects whose only params are levels/counts/locations (dither `levels`, threshold `cutoff`, mirror `position`) ""- `scaled()` leaves them untouched ""- so it read as broken. Add `Effect::scalable()` and only show the Multiplier when the active effect actually has a magnitude to scale.
 
-- [ ] [`src/effects.rs`](src/effects.rs) — new `Effect::scalable()` (false for None/Threshold/Dither/Mirror).
-- [ ] [`src/main.rs`](src/main.rs) — `params_ui` gates the Multiplier label+slider+separator behind `effect.scalable()`.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- new `Effect::scalable()` (false for None/Threshold/Dither/Mirror).
+- [ ] [`src/main.rs`](src/main.rs) ""- `params_ui` gates the Multiplier label+slider+separator behind `effect.scalable()`.
 
-## 2026-07-17 — warp: circular falloff (branch `feat/effects-expand`)
+## 2026-07-17 ""- warp: circular falloff (branch `feat/effects-expand`)
 
-Audit of all shaders for aspect/aliasing issues after the halftone fix. Only `w4rp` shared the class: `length(uv - center)` measured the falloff in uv, so the warp region was an ellipse on non-square images. Measure the radius in image-square space (x delta scaled by `textureDimensions` aspect) for a true circle; displacement still follows the raw uv delta. Blocky effects (`pxl8`/`palm0$`/`blkdsp`) keep their rectangular-in-uv cells by design; `crt`'s smooth cosine can still shimmer at extreme scanline counts (needs display resolution to fix — left as-is).
+Audit of all shaders for aspect/aliasing issues after the halftone fix. Only `w4rp` shared the class: `length(uv - center)` measured the falloff in uv, so the warp region was an ellipse on non-square images. Measure the radius in image-square space (x delta scaled by `textureDimensions` aspect) for a true circle; displacement still follows the raw uv delta. Blocky effects (`pxl8`/`palm0$`/`blkdsp`) keep their rectangular-in-uv cells by design; `crt`'s smooth cosine can still shimmer at extreme scanline counts (needs display resolution to fix ""- left as-is).
 
-- [ ] [`shaders/warp.wgsl`](shaders/warp.wgsl) — radius measured in aspect-corrected space; comment updated.
-- [ ] [`src/effects.rs`](src/effects.rs) — `scaled` Warp: multiply `strength` only, not `radius` (scaling the radius blanketed the whole image at high multipliers instead of warping harder).
+- [ ] [`shaders/warp.wgsl`](shaders/warp.wgsl) ""- radius measured in aspect-corrected space; comment updated.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- `scaled` Warp: multiply `strength` only, not `radius` (scaling the radius blanketed the whole image at high multipliers instead of warping harder).
 
-## 2026-07-17 — halftone: round dots + anti-alias (branch `feat/effects-expand`)
+## 2026-07-17 ""- halftone: round dots + anti-alias (branch `feat/effects-expand`)
 
 `hlft` dots were elliptical on non-square images (square-in-uv cells) and the hard `step()` edge aliased the varying dot grid into moiré rings ("mandala" look). Square the cells in image space via `textureDimensions` aspect (columns = `cells`, rows = `cells / aspect`) so dots are circular, and anti-alias the disc edge with `smoothstep` over ~one screen pixel (`fwidth`) to kill the moiré.
 
-- [ ] [`shaders/halftone.wgsl`](shaders/halftone.wgsl) — aspect-square grid; `step()` → `smoothstep` AA edge.
+- [ ] [`shaders/halftone.wgsl`](shaders/halftone.wgsl) ""- aspect-square grid; `step()` "�- `smoothstep` AA edge.
 
-## 2026-07-17 — dither: per-cell grid + slider direction (branch `feat/effects-expand`)
+## 2026-07-17 ""- dither: per-cell grid + slider direction (branch `feat/effects-expand`)
 
-Two `dthr` fixes. (1) The Bayer threshold was taken per **device pixel**, so on a large canvas the pattern collapsed into near-invisible high-frequency noise. Rewrite to bucket the image into a `cells`-wide uv grid and sample+dither per cell — resolution-independent, visibly chunky; a new "Cells" slider sets dot size. (2) The `levels` slider ran backwards (raising it = finer quantization = closer to original); expose an "Amount" (1..6) that grows with the effect, mapped to `levels = 8 - amount`.
+Two `dthr` fixes. (1) The Bayer threshold was taken per **device pixel**, so on a large canvas the pattern collapsed into near-invisible high-frequency noise. Rewrite to bucket the image into a `cells`-wide uv grid and sample+dither per cell ""- resolution-independent, visibly chunky; a new "Cells" slider sets dot size. (2) The `levels` slider ran backwards (raising it = finer quantization = closer to original); expose an "Amount" (1..6) that grows with the effect, mapped to `levels = 8 - amount`.
 
-- [ ] [`shaders/dither.wgsl`](shaders/dither.wgsl) — `Uniforms` gains `cells`; sample+Bayer per uv cell instead of per `@builtin(position)` pixel.
-- [ ] [`src/effects.rs`](src/effects.rs) — `DitherUniforms` gains `cells` (default 128, levels default 3); `ui` adds "Cells" (16..512) slider and keeps inverted "Amount" (1..6); randomize sets `cells 32..256`, `levels 2..7`.
+- [ ] [`shaders/dither.wgsl`](shaders/dither.wgsl) ""- `Uniforms` gains `cells`; sample+Bayer per uv cell instead of per `@builtin(position)` pixel.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- `DitherUniforms` gains `cells` (default 128, levels default 3); `ui` adds "Cells" (16..512) slider and keeps inverted "Amount" (1..6); randomize sets `cells 32..256`, `levels 2..7`.
 
-## 2026-07-17 — halftone & dither effects (branch `feat/effects-expand`)
+## 2026-07-17 ""- halftone & dither effects (branch `feat/effects-expand`)
 
-Add the v0.4 effect quartet as single-pass WGSL effects (no stack needed), under a new "halftone & dither" picker category: `thrsh` (threshold — 1-bit Rec.601 luma cut), `dthr` (ordered 4x4 Bayer dither, per-channel quantize to N levels, device-pixel-locked pattern), `crt` (scanlines — cosine raster darkening, count + strength), `hlft` (halftone dot screen — per-cell luma drives black-ink disc radius on white). Each follows the established per-effect pattern (uniform struct + WGSL + enum arms); the renderer auto-builds a pipeline per kind and `all_shaders_validate` covers the new shaders.
+Add the v0.4 effect quartet as single-pass WGSL effects (no stack needed), under a new "halftone & dither" picker category: `thrsh` (threshold ""- 1-bit Rec.601 luma cut), `dthr` (ordered 4x4 Bayer dither, per-channel quantize to N levels, device-pixel-locked pattern), `crt` (scanlines ""- cosine raster darkening, count + strength), `hlft` (halftone dot screen ""- per-cell luma drives black-ink disc radius on white). Each follows the established per-effect pattern (uniform struct + WGSL + enum arms); the renderer auto-builds a pipeline per kind and `all_shaders_validate` covers the new shaders.
 
-- [ ] [`shaders/threshold.wgsl`](shaders/threshold.wgsl) — new; 1-bit luma cut at `cutoff`.
-- [ ] [`shaders/dither.wgsl`](shaders/dither.wgsl) — new; 4x4 Bayer ordered dither, `levels` steps/channel, Bayer index from `@builtin(position)`.
-- [ ] [`shaders/crt.wgsl`](shaders/crt.wgsl) — new; cosine scanline mask, `count` lines × `strength` depth.
-- [ ] [`shaders/halftone.wgsl`](shaders/halftone.wgsl) — new; per-cell luma → ink-disc radius, black dots on white.
-- [ ] [`src/effects.rs`](src/effects.rs) — four uniform structs (`Threshold/Dither/Crt/HalftoneUniforms`); `EffectKind` + `Effect` variants; new "halftone & dither" `CATEGORIES` group; `ALL` (15→19); `label`/`subtitle`/`shader_source`/`default_effect`/`kind`/`uniform_bytes`/`scaled`/`randomize`/`ui` arms. None are draggable. `scaled`: crt scales `strength`, halftone scales `cells`; threshold `cutoff` / dither `levels` are level/count no-ops.
-- [ ] [`CLAUDE.md`](CLAUDE.md) — status: effect count 14→18, list the four new ids, note the v0.4 shader effects shipped ahead of the stack keystone.
+- [ ] [`shaders/threshold.wgsl`](shaders/threshold.wgsl) ""- new; 1-bit luma cut at `cutoff`.
+- [ ] [`shaders/dither.wgsl`](shaders/dither.wgsl) ""- new; 4x4 Bayer ordered dither, `levels` steps/channel, Bayer index from `@builtin(position)`.
+- [ ] [`shaders/crt.wgsl`](shaders/crt.wgsl) ""- new; cosine scanline mask, `count` lines × `strength` depth.
+- [ ] [`shaders/halftone.wgsl`](shaders/halftone.wgsl) ""- new; per-cell luma "�- ink-disc radius, black dots on white.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- four uniform structs (`Threshold/Dither/Crt/HalftoneUniforms`); `EffectKind` + `Effect` variants; new "halftone & dither" `CATEGORIES` group; `ALL` (15"�-19); `label`/`subtitle`/`shader_source`/`default_effect`/`kind`/`uniform_bytes`/`scaled`/`randomize`/`ui` arms. None are draggable. `scaled`: crt scales `strength`, halftone scales `cells`; threshold `cutoff` / dither `levels` are level/count no-ops.
+- [ ] [`CLAUDE.md`](CLAUDE.md) ""- status: effect count 14"�-18, list the four new ids, note the v0.4 shader effects shipped ahead of the stack keystone.
 
-## 2026-06-17 — left-panel action bar (branch `feat/ui-action-buttons`)
+## 2026-06-17 ""- left-panel action bar (branch `feat/ui-action-buttons`)
 
-Panel rework. Window-wide top bar holds the app name (left) and an exit button (right, sends `ViewportCommand::Close`). Load/save move out of the controls top into a bottom-pinned action bar: three square, icon-only buttons (load 📂, save 💾, options ⚙) with hover tooltips. Options is a placeholder (no action yet). Side panel nests a `TopBottomPanel::bottom` for the action bar over a scrollable `CentralPanel` for the controls. The effect list becomes one collapsible list per category (collapsed by default), each effect a checkbox (anticipating future multi-select; for now ticking one swaps to it and unticks the rest). Ticking a box randomizes that effect's parameters; unticking the active box returns to no-effect — this replaces the r3$3t button, which is removed. The action bar is now just the three square icon buttons; rndm moves to the right params panel (only shown while an effect is active). The canvas is centered in its panel (letterbox bars split evenly on both sides) instead of pinned top-left, with drag/click sensing bound to the image rect only. Everything belonging to the chosen effect (name, hints, sliders, multiplier) moves to a right panel that only appears once an effect is picked.
+Panel rework. Window-wide top bar holds the app name (left) and an exit button (right, sends `ViewportCommand::Close`). Load/save move out of the controls top into a bottom-pinned action bar: three square, icon-only buttons (load �"-�, save �"-�, options "'') with hover tooltips. Options is a placeholder (no action yet). Side panel nests a `TopBottomPanel::bottom` for the action bar over a scrollable `CentralPanel` for the controls. The effect list becomes one collapsible list per category (collapsed by default), each effect a checkbox (anticipating future multi-select; for now ticking one swaps to it and unticks the rest). Ticking a box randomizes that effect's parameters; unticking the active box returns to no-effect ""- this replaces the r3$3t button, which is removed. The action bar is now just the three square icon buttons; rndm moves to the right params panel (only shown while an effect is active). The canvas is centered in its panel (letterbox bars split evenly on both sides) instead of pinned top-left, with drag/click sensing bound to the image rect only. Everything belonging to the chosen effect (name, hints, sliders, multiplier) moves to a right panel that only appears once an effect is picked.
 
-- [ ] [`src/main.rs`](src/main.rs) — new `top_bar_ui` (app name + right-aligned exit) shown via `TopBottomPanel::top`; new `actions_ui` (3 square icon buttons only — rndm moved to `params_ui`); removed app-name heading and top load/save horizontal from `controls_ui` (error label kept); effect picker is now one `CollapsingHeader` per category (channel & split / color & tone / distortion), collapsed by default, each effect a `checkbox` — ticking swaps to that effect and randomizes its params, unticking the active box clears to `None` (checkboxes chosen over radio/selectable to anticipate future multi-select); dropped the `n0n3` picker row (None is now the default state, not a pickable effect); removed the `r3$3t` button (uncheck replaces it); new `params_ui` (effect id + subtitle, drag/click hints, per-effect sliders, multiplier, rndm button) moved out of `controls_ui`/`actions_ui` into a right `SidePanel`, shown only while `effect.kind() != None`; tests: harness drives `actions_ui` too, `picker_selects_pixelate` expands the `distortion` list then asserts the kind (params now randomized), `reset_clears_to_none` replaced by `unchecking_clears_to_none`; `update` nests bottom action panel + scrollable controls inside the side panel; canvas now claims the panel then centers the image rect via `Rect::from_center_size` + `ui.interact` (sensing bound to the image, not the letterbox bars).
-- [ ] [`src/effects.rs`](src/effects.rs) — removed now-unused `Effect::reset` (reset is handled in `actions_ui` by swapping to `None`).
-- [ ] [`ROADMAP.md`](ROADMAP.md) — v0.4 note: once the effect-stack + history land, `r3$3t` should clear the whole chain and be undoable, not just the one active effect.
+- [ ] [`src/main.rs`](src/main.rs) ""- new `top_bar_ui` (app name + right-aligned exit) shown via `TopBottomPanel::top`; new `actions_ui` (3 square icon buttons only ""- rndm moved to `params_ui`); removed app-name heading and top load/save horizontal from `controls_ui` (error label kept); effect picker is now one `CollapsingHeader` per category (channel & split / color & tone / distortion), collapsed by default, each effect a `checkbox` ""- ticking swaps to that effect and randomizes its params, unticking the active box clears to `None` (checkboxes chosen over radio/selectable to anticipate future multi-select); dropped the `n0n3` picker row (None is now the default state, not a pickable effect); removed the `r3$3t` button (uncheck replaces it); new `params_ui` (effect id + subtitle, drag/click hints, per-effect sliders, multiplier, rndm button) moved out of `controls_ui`/`actions_ui` into a right `SidePanel`, shown only while `effect.kind() != None`; tests: harness drives `actions_ui` too, `picker_selects_pixelate` expands the `distortion` list then asserts the kind (params now randomized), `reset_clears_to_none` replaced by `unchecking_clears_to_none`; `update` nests bottom action panel + scrollable controls inside the side panel; canvas now claims the panel then centers the image rect via `Rect::from_center_size` + `ui.interact` (sensing bound to the image, not the letterbox bars).
+- [ ] [`src/effects.rs`](src/effects.rs) ""- removed now-unused `Effect::reset` (reset is handled in `actions_ui` by swapping to `None`).
+- [ ] [`ROADMAP.md`](ROADMAP.md) ""- v0.4 note: once the effect-stack + history land, `r3$3t` should clear the whole chain and be undoable, not just the one active effect.
 
-## 2026-06-10 — fix slider label overflow (branch `fix/ui-slider-overflow`)
+## 2026-06-10 ""- fix slider label overflow (branch `fix/ui-slider-overflow`)
 
 egui's inline `Slider::text` puts the caption right of the track, so long labels (e.g. "Angle (rad)", "Displacement") overran the fixed-width panel and spilled into the canvas. Move captions to their own line above a width-filling track. Verified in-app with h3u$hft.
 
-- [ ] [`src/effects.rs`](src/effects.rs) — new `labeled_slider` helper (caption above, `slider_width` filled to available); all ~29 `Effect::ui` sliders converted from `.text(..)` to `labeled_slider`.
-- [ ] [`src/main.rs`](src/main.rs) — multiplier slider converted to the same label-above style.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- new `labeled_slider` helper (caption above, `slider_width` filled to available); all ~29 `Effect::ui` sliders converted from `.text(..)` to `labeled_slider`.
+- [ ] [`src/main.rs`](src/main.rs) ""- multiplier slider converted to the same label-above style.
 
-## 2026-06-10 — pin control panel width (branch `fix/ui-panel-width`)
+## 2026-06-10 ""- pin control panel width (branch `fix/ui-panel-width`)
 
 The left panel re-fit its width (shoving the canvas) when switching to an effect with longer slider labels. Pin it with `exact_width` so content no longer drives panel size.
 
-- [ ] [`src/main.rs`](src/main.rs) — `SidePanel::left` `default_width(220.0)` → `exact_width(220.0)`.
+- [ ] [`src/main.rs`](src/main.rs) ""- `SidePanel::left` `default_width(220.0)` "�- `exact_width(220.0)`.
 
-## 2026-06-10 — no effect by default (n0n3 passthrough) (branch `feat/effects-none`)
+## 2026-06-10 ""- no effect by default (n0n3 passthrough) (branch `feat/effects-none`)
 
 Startup should show the raw image, no effect. Add a passthrough `n0n3` effect as the new `Effect::default()`; picker gets a standalone "no effect" row above the category groups (the way back to a clean image).
 
-- [ ] [`shaders/identity.wgsl`](shaders/identity.wgsl) — new passthrough shader: sample the image unchanged (binding 0 declared for layout parity, unused).
-- [ ] [`src/effects.rs`](src/effects.rs) — new `NoneUniforms` (16B pad); `EffectKind::None` leads `ALL` (→15) but is excluded from `CATEGORIES`; arms for label `n0n3`/subtitle/shader_source/default_effect/kind/uniform_bytes/scaled (no-op)/randomize (no-op)/ui (hint label); `Effect::default()` → `None`.
-- [ ] [`src/main.rs`](src/main.rs) — `controls_ui` draws a `n0n3` selectable above the groups; new test `picker_selects_none`; `picker_selects_pixelate` precondition updated (startup is now None).
+- [ ] [`shaders/identity.wgsl`](shaders/identity.wgsl) ""- new passthrough shader: sample the image unchanged (binding 0 declared for layout parity, unused).
+- [ ] [`src/effects.rs`](src/effects.rs) ""- new `NoneUniforms` (16B pad); `EffectKind::None` leads `ALL` ("�-15) but is excluded from `CATEGORIES`; arms for label `n0n3`/subtitle/shader_source/default_effect/kind/uniform_bytes/scaled (no-op)/randomize (no-op)/ui (hint label); `Effect::default()` "�- `None`.
+- [ ] [`src/main.rs`](src/main.rs) ""- `controls_ui` draws a `n0n3` selectable above the groups; new test `picker_selects_none`; `picker_selects_pixelate` precondition updated (startup is now None).
 
-## 2026-06-10 — egui_kittest headless UI tests (branch `test/ui-kittest-pxl8`)
+## 2026-06-10 ""- egui_kittest headless UI tests (branch `test/ui-kittest-pxl8`)
 
-Wire up egui_kittest to drive the control panel headless (no window/compositor, no input-injection tool). Extracted the side panel into `Pixrupt::controls_ui` so it runs in a kittest `Harness`. Two interaction tests cover the dropdown→effect and r3$3t→reset wiring that the manual GUI check couldn't reach.
+Wire up egui_kittest to drive the control panel headless (no window/compositor, no input-injection tool). Extracted the side panel into `Pixrupt::controls_ui` so it runs in a kittest `Harness`. Two interaction tests cover the dropdown"�-effect and r3$3t"�-reset wiring that the manual GUI check couldn't reach.
 
-- [ ] [`Cargo.toml`](Cargo.toml) — add `[dev-dependencies] egui_kittest = "0.31"`; add `accesskit` to eframe features (egui_kittest enables egui/accesskit; without it, feature unification breaks egui-winit's `PlatformOutput` destructure — E0027).
-- [ ] [`Cargo.lock`](Cargo.lock) — egui_kittest + transitive dev-deps locked.
-- [ ] [`src/main.rs`](src/main.rs) — extract side-panel body into `controls_ui(&mut self, &mut egui::Ui)` (called from `update`); add `#[cfg(test)]` headless `Pixrupt` constructor + two kittest tests: `picker_selects_pixelate` (click `pxl8` → kind Pixelate, cells 64) and `reset_restores_pixelate_defaults` (click `r3$3t` → cells back to 64).
+- [ ] [`Cargo.toml`](Cargo.toml) ""- add `[dev-dependencies] egui_kittest = "0.31"`; add `accesskit` to eframe features (egui_kittest enables egui/accesskit; without it, feature unification breaks egui-winit's `PlatformOutput` destructure ""- E0027).
+- [ ] [`Cargo.lock`](Cargo.lock) ""- egui_kittest + transitive dev-deps locked.
+- [ ] [`src/main.rs`](src/main.rs) ""- extract side-panel body into `controls_ui(&mut self, &mut egui::Ui)` (called from `update`); add `#[cfg(test)]` headless `Pixrupt` constructor + two kittest tests: `picker_selects_pixelate` (click `pxl8` "�- kind Pixelate, cells 64) and `reset_restores_pixelate_defaults` (click `r3$3t` "�- cells back to 64).
 
-## 2026-06-10 — fix pixelate shader uniform padding (branch `fix/shaders-pixelate-pad`)
+## 2026-06-10 ""- fix pixelate shader uniform padding (branch `fix/shaders-pixelate-pad`)
 
-unsafe-checker audit: `pixelate.wgsl`'s `_pad: vec3<f32>` forces 16-byte alignment (pad at offset 16, struct 32B), diverging from the Rust `PixelateUniforms { cells, _pad: [f32;3] }` (pad at 4, 16B). Harmless today (pad unread, `cells` at offset 0) but breaks the exact-layout rule. Switch to three scalar pads (invert.wgsl convention) → byte-identical, 16B.
+unsafe-checker audit: `pixelate.wgsl`'s `_pad: vec3<f32>` forces 16-byte alignment (pad at offset 16, struct 32B), diverging from the Rust `PixelateUniforms { cells, _pad: [f32;3] }` (pad at 4, 16B). Harmless today (pad unread, `cells` at offset 0) but breaks the exact-layout rule. Switch to three scalar pads (invert.wgsl convention) "�- byte-identical, 16B.
 
-- [ ] [`shaders/pixelate.wgsl`](shaders/pixelate.wgsl) — `_pad: vec3<f32>` → `_p0/_p1/_p2: f32` so the WGSL block matches the Rust struct byte-for-byte.
+- [ ] [`shaders/pixelate.wgsl`](shaders/pixelate.wgsl) ""- `_pad: vec3<f32>` "�- `_p0/_p1/_p2: f32` so the WGSL block matches the Rust struct byte-for-byte.
 
-## 2026-06-10 — restyle Reset button label (branch `fix/ui-reset-label`)
+## 2026-06-10 ""- restyle Reset button label (branch `fix/ui-reset-label`)
 
 Match the glitch-id aesthetic (cf. "rndm"): rename the Reset button label to `r3$3t`. Label only; behaviour unchanged.
 
-- [ ] [`src/main.rs`](src/main.rs) — button text `"Reset"` → `"r3$3t"`.
+- [ ] [`src/main.rs`](src/main.rs) ""- button text `"Reset"` "�- `"r3$3t"`.
 
-## 2026-06-10 — status docs: v0.2 + v0.3 shipped (main)
+## 2026-06-10 ""- status docs: v0.2 + v0.3 shipped (main)
 
 Mark v0.2 (effect abstraction) and v0.3 (distortion family) complete now that all six distortion effects are merged. Governance docs, edited on `main`.
 
-- [ ] [`CLAUDE.md`](CLAUDE.md) — Status section: v0.2/v0.3 marked complete, full 14-effect list, Next → v0.4 keystone.
-- [ ] [`ROADMAP.md`](ROADMAP.md) — v0.2 + v0.3 headings tagged **SHIPPED**; "current state" closing line updated to point at v0.4.
+- [ ] [`CLAUDE.md`](CLAUDE.md) ""- Status section: v0.2/v0.3 marked complete, full 14-effect list, Next "�- v0.4 keystone.
+- [ ] [`ROADMAP.md`](ROADMAP.md) ""- v0.2 + v0.3 headings tagged **SHIPPED**; "current state" closing line updated to point at v0.4.
 
-## 2026-06-10 — w4rp warp effect (branch `feat/effects-warp`)
+## 2026-06-10 ""- w4rp warp effect (branch `feat/effects-warp`)
 
 v0.3 distortion: radial warp. Pinch (strength>0) or punch (strength<0) the image around a centre point with linear falloff to `radius`. Drag-interactive (moves the centre); randomizable. Completes the v0.3 distortion family.
 
-- [ ] [`shaders/warp.wgsl`](shaders/warp.wgsl) — new shader: `fall = max(0, 1 - r/radius)`, `uv = center + d*(1 - strength*fall)`, sample.
-- [ ] [`src/effects.rs`](src/effects.rs) — new `WarpUniforms { center[2], radius, strength }` (default centre 0.5/0.5, r 0.3, s 0.5) + `CanvasDrag` (moves centre, clamped); `EffectKind::Warp` wired through CATEGORIES (distortion), ALL (→14), label `w4rp`, subtitle, shader_source, default_effect, kind, uniform_bytes, scaled (radius/strength *= m, centre left), randomize, ui (Center X/Y, Radius, Strength); added to `drag` dispatch and `draggable()`.
+- [ ] [`shaders/warp.wgsl`](shaders/warp.wgsl) ""- new shader: `fall = max(0, 1 - r/radius)`, `uv = center + d*(1 - strength*fall)`, sample.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- new `WarpUniforms { center[2], radius, strength }` (default centre 0.5/0.5, r 0.3, s 0.5) + `CanvasDrag` (moves centre, clamped); `EffectKind::Warp` wired through CATEGORIES (distortion), ALL ("�-14), label `w4rp`, subtitle, shader_source, default_effect, kind, uniform_bytes, scaled (radius/strength \*= m, centre left), randomize, ui (Center X/Y, Radius, Strength); added to `drag` dispatch and `draggable()`.
 
-## 2026-06-10 — mrr mirror/reflect effect (branch `feat/effects-mirror`)
+## 2026-06-10 ""- mrr mirror/reflect effect (branch `feat/effects-mirror`)
 
 v0.3 distortion: mirror/reflect. Fold one side of the image across a line onto the other; line orientation (vertical/horizontal) + position. Drag-interactive (slides the line); randomizable.
 
-- [ ] [`shaders/mirror.wgsl`](shaders/mirror.wgsl) — new shader: pick axis coord, reflect coords past `position` back across the line (`2*position - c`), sample; Repeat sampler wraps out-of-range.
-- [ ] [`src/effects.rs`](src/effects.rs) — new `MirrorUniforms { axis, position, _pad[2] }` (default vertical/0.5) + `CanvasDrag` (slides `position` along the axis, clamped); `EffectKind::Mirror` wired through CATEGORIES (distortion), ALL (→13), label `mrr`, subtitle, shader_source, default_effect, kind, uniform_bytes, scaled (no-op), randomize, ui (Line axis + Position); added to `drag` dispatch and `draggable()`.
+- [ ] [`shaders/mirror.wgsl`](shaders/mirror.wgsl) ""- new shader: pick axis coord, reflect coords past `position` back across the line (`2*position - c`), sample; Repeat sampler wraps out-of-range.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- new `MirrorUniforms { axis, position, _pad[2] }` (default vertical/0.5) + `CanvasDrag` (slides `position` along the axis, clamped); `EffectKind::Mirror` wired through CATEGORIES (distortion), ALL ("�-13), label `mrr`, subtitle, shader_source, default_effect, kind, uniform_bytes, scaled (no-op), randomize, ui (Line axis + Position); added to `drag` dispatch and `draggable()`.
 
-## 2026-06-10 — palm0$ palette quantize effect (branch `feat/effects-palette`)
+## 2026-06-10 ""- palm0$ palette quantize effect (branch `feat/effects-palette`)
 
 v0.3 distortion: palette quantize / mosaic. Pixelate to an n-cell grid, then posterize each channel to `levels` steps. Two sliders (Cells, Levels); not draggable. (Grain pre-pass from ROADMAP deferred.)
 
-- [ ] [`shaders/palette.wgsl`](shaders/palette.wgsl) — new shader: cell-centre pixelate, then `round(rgb*(l-1))/(l-1)` per-channel quantize; alpha preserved.
-- [ ] [`src/effects.rs`](src/effects.rs) — new `PaletteUniforms { cells, levels, _pad[2] }` (default 64/6); `EffectKind::Palette` wired through CATEGORIES (distortion), ALL (→12), label `palm0$`, subtitle, shader_source, default_effect, kind, uniform_bytes, scaled (`cells *= m`, levels left), randomize (cells 1..256, levels 2..32), ui (Cells, Levels).
+- [ ] [`shaders/palette.wgsl`](shaders/palette.wgsl) ""- new shader: cell-centre pixelate, then `round(rgb*(l-1))/(l-1)` per-channel quantize; alpha preserved.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- new `PaletteUniforms { cells, levels, _pad[2] }` (default 64/6); `EffectKind::Palette` wired through CATEGORIES (distortion), ALL ("�-12), label `palm0$`, subtitle, shader_source, default_effect, kind, uniform_bytes, scaled (`cells *= m`, levels left), randomize (cells 1..256, levels 2..32), ui (Cells, Levels).
 
-## 2026-06-10 — pxl8 pixelate effect (branch `feat/effects-pixelate`)
+## 2026-06-10 ""- pxl8 pixelate effect (branch `feat/effects-pixelate`)
 
 v0.3 distortion: pixelate. Quantize UV to an n-cell grid, sample each cell centre. One "Cells" slider; not draggable.
 
-- [ ] [`shaders/pixelate.wgsl`](shaders/pixelate.wgsl) — new shader: `uv = (floor(uv*n)+0.5)/n` then sample (cell-centre to avoid half-cell bias).
-- [ ] [`src/effects.rs`](src/effects.rs) — new `PixelateUniforms { cells, _pad[3] }` (default 64); `EffectKind::Pixelate` wired through CATEGORIES (distortion), ALL (→11), label `pxl8`, subtitle, shader_source, default_effect, kind, uniform_bytes, scaled (`cells *= m`), randomize (`4..512`), ui (Cells 4..=512).
+- [ ] [`shaders/pixelate.wgsl`](shaders/pixelate.wgsl) ""- new shader: `uv = (floor(uv*n)+0.5)/n` then sample (cell-centre to avoid half-cell bias).
+- [ ] [`src/effects.rs`](src/effects.rs) ""- new `PixelateUniforms { cells, _pad[3] }` (default 64); `EffectKind::Pixelate` wired through CATEGORIES (distortion), ALL ("�-11), label `pxl8`, subtitle, shader_source, default_effect, kind, uniform_bytes, scaled (`cells *= m`), randomize (`4..512`), ui (Cells 4..=512).
 
-## 2026-06-10 — README GitHub mirror note (branch `docs/meta-readme-github-mirror`)
+## 2026-06-10 ""- README GitHub mirror note (branch `docs/meta-readme-github-mirror`)
 
 Note that Codeberg is canonical and the GitHub repo is a read-only backup mirror (added after migrating the repo from SHA-256 to SHA-1 so GitHub could host it).
 
-- [ ] [`README.md`](README.md) — add a **Source** blockquote after the intro: canonical repo = Codeberg, GitHub = backup mirror; develop/issues/PRs on Codeberg.
+- [ ] [`README.md`](README.md) ""- add a **Source** blockquote after the intro: canonical repo = Codeberg, GitHub = backup mirror; develop/issues/PRs on Codeberg.
 
-## 2026-06-09 — randomizer (branch `feat/effects-randomizer`)
+## 2026-06-09 ""- randomizer (branch `feat/effects-randomizer`)
 
-Randomize all of the active effect's values, two ways: a "rndm" button (beside Reset) and a click on the canvas. Each slider param is drawn uniformly from its UI range; toggles flip at random. Self-contained xorshift64* PRNG — no `rand` dependency.
+Randomize all of the active effect's values, two ways: a "rndm" button (beside Reset) and a click on the canvas. Each slider param is drawn uniformly from its UI range; toggles flip at random. Self-contained xorshift64\* PRNG ""- no `rand` dependency.
 
-- [ ] [`src/effects.rs`](src/effects.rs) — new `Rng` (xorshift64*, `new`/`unit`/`range`/`flag`); new `Effect::randomize(&mut self, &mut Rng)` per-variant drawing each param from its slider range and flipping toggles.
-- [ ] [`src/main.rs`](src/main.rs) — `Pixrupt.rng: Rng` seeded from the wall clock at startup; canvas `Sense::drag()` → `click_and_drag()`, `response.clicked()` randomizes; "rndm" button next to Reset (now in a `horizontal` row); "Click the image to randomize." hint.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- new `Rng` (xorshift64\*, `new`/`unit`/`range`/`flag`); new `Effect::randomize(&mut self, &mut Rng)` per-variant drawing each param from its slider range and flipping toggles.
+- [ ] [`src/main.rs`](src/main.rs) ""- `Pixrupt.rng: Rng` seeded from the wall clock at startup; canvas `Sense::drag()` "�- `click_and_drag()`, `response.clicked()` randomizes; "rndm" button next to Reset (now in a `horizontal` row); "Click the image to randomize." hint.
 
-## 2026-06-09 — block displace effect (branch `feat/effects-block-displace`)
+## 2026-06-09 ""- block displace effect (branch `feat/effects-block-displace`)
 
 Second v0.3 distortion effect: `blkdsp` (block displace). Quantizes UV to a block grid, hashes each block (Dave Hoskins hash22) to a pseudo-random direction, offsets that block's samples by hash × displacement. Repeat sampler wraps offsets. Sliders: block count, displacement, seed.
 
-- [ ] [`shaders/block.wgsl`](shaders/block.wgsl) — new: `cell = floor(uv*blocks)`, `hash22(cell+seed)*2-1` direction, `uv += h*displacement`.
-- [ ] [`src/effects.rs`](src/effects.rs) — `BlockDisplaceUniforms { blocks, displacement, seed, _pad }` (16 B) + default; `EffectKind::BlockDisplace` ("blkdsp" / "block displace") wired through `ALL` (now 10), `CATEGORIES` distortion group, `label`/`subtitle`/`shader_source`/`default_effect`; `Effect::BlockDisplace` through `kind`/`uniform_bytes`/`scaled` (multiplies blocks+displacement+seed)/`ui` (3 sliders).
+- [ ] [`shaders/block.wgsl`](shaders/block.wgsl) ""- new: `cell = floor(uv*blocks)`, `hash22(cell+seed)*2-1` direction, `uv += h*displacement`.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- `BlockDisplaceUniforms { blocks, displacement, seed, _pad }` (16 B) + default; `EffectKind::BlockDisplace` ("blkdsp" / "block displace") wired through `ALL` (now 10), `CATEGORIES` distortion group, `label`/`subtitle`/`shader_source`/`default_effect`; `Effect::BlockDisplace` through `kind`/`uniform_bytes`/`scaled` (multiplies blocks+displacement+seed)/`ui` (3 sliders).
 
-## 2026-06-09 — multiplier dropdown → slider (branch `feat/ui-multiplier-slider`)
+## 2026-06-09 ""- multiplier dropdown "�- slider (branch `feat/ui-multiplier-slider`)
 
 Replaced the x1..x5 multiplier `ComboBox` with a 1..100 integer slider that also takes manual entry. `SliderClamping::Always` is the safeguard: both drag and typed values are clamped into [1,100], so an overflowing/huge number can't blow up the multiplier.
 
-- [ ] [`src/main.rs`](src/main.rs) — multiplier `ComboBox` → `egui::Slider` `1.0..=100.0`, `step_by(1.0)`, `max_decimals(0)`, `clamping(SliderClamping::Always)`. Field doc updated (1..100). `scaled`/apply sites unchanged.
+- [ ] [`src/main.rs`](src/main.rs) ""- multiplier `ComboBox` "�- `egui::Slider` `1.0..=100.0`, `step_by(1.0)`, `max_decimals(0)`, `clamping(SliderClamping::Always)`. Field doc updated (1..100). `scaled`/apply sites unchanged.
 
-## 2026-06-09 — value multiplier dropdown (branch `feat/ui-value-multiplier`)
+## 2026-06-09 ""- value multiplier dropdown (branch `feat/ui-value-multiplier`)
 
 Added a global value multiplier (x1..x5) in the side panel. Scales the active effect's slider-backed magnitude params on their way to the GPU; sliders keep their base values, so an effect can be pushed past its normal slider range. Toggle fields (axis / cycle / mode) are left untouched. Applies to both live preview and save.
 
-- [ ] [`src/effects.rs`](src/effects.rs) — new `Effect::scaled(self, m) -> Effect`: per-variant multiply of magnitude fields (offsets, strength, amount, angle, sat, brightness, contrast, amplitude/freq/phase), skipping flag fields and padding.
-- [ ] [`src/main.rs`](src/main.rs) — `Pixrupt.multiplier: f32` (default 1.0); `Multiplier` `ComboBox` (x1..x5) below the per-effect controls; preview callback and `save_image` now pass `self.effect.scaled(self.multiplier)` instead of the raw effect.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- new `Effect::scaled(self, m) -> Effect`: per-variant multiply of magnitude fields (offsets, strength, amount, angle, sat, brightness, contrast, amplitude/freq/phase), skipping flag fields and padding.
+- [ ] [`src/main.rs`](src/main.rs) ""- `Pixrupt.multiplier: f32` (default 1.0); `Multiplier` `ComboBox` (x1..x5) below the per-effect controls; preview callback and `save_image` now pass `self.effect.scaled(self.multiplier)` instead of the raw effect.
 
-## 2026-06-09 — v0.3 start: wave distortion (branch `feat/effects-wave-distortion`)
+## 2026-06-09 ""- v0.3 start: wave distortion (branch `feat/effects-wave-distortion`)
 
 First v0.3 distortion effect: `w4v3` (wave). Displaces UV along one axis by a sine of the perpendicular axis; axis-selectable (horizontal/vertical), amplitude/frequency/phase sliders. Repeat sampler wraps displaced coords (no clamp). New "distortion" category in the picker list.
 
-- [ ] [`shaders/wave.wgsl`](shaders/wave.wgsl) — new: `uv.x += sin(uv.y*freq + phase)*amplitude` (axis 0) or the y/x transpose (axis 1).
-- [ ] [`src/effects.rs`](src/effects.rs) — `WaveUniforms { amplitude, freq, phase, axis }` (16 B, one vec4) + default; `EffectKind::Wave` ("w4v3" / "wave distortion") wired through `ALL` (now 9), `CATEGORIES` (new "distortion" group), `label`/`subtitle`/`shader_source`/`default_effect`; `Effect::Wave` through `kind`/`uniform_bytes`/`ui` (axis toggle + 3 sliders).
+- [ ] [`shaders/wave.wgsl`](shaders/wave.wgsl) ""- new: `uv.x += sin(uv.y*freq + phase)*amplitude` (axis 0) or the y/x transpose (axis 1).
+- [ ] [`src/effects.rs`](src/effects.rs) ""- `WaveUniforms { amplitude, freq, phase, axis }` (16 B, one vec4) + default; `EffectKind::Wave` ("w4v3" / "wave distortion") wired through `ALL` (now 9), `CATEGORIES` (new "distortion" group), `label`/`subtitle`/`shader_source`/`default_effect`; `Effect::Wave` through `kind`/`uniform_bytes`/`ui` (axis toggle + 3 sliders).
 
-## 2026-06-09 — channel shift: RGB/CMY pairing mode (branch `feat/effects-channel-pairing`)
+## 2026-06-09 ""- channel shift: RGB/CMY pairing mode (branch `feat/effects-channel-pairing`)
 
 Finishes the v0.2 channel-shift stretch: a channel-pairing mode toggle. RGB (existing) shifts the three primaries at their own offsets; CMY treats the three offsets as cyan/magenta/yellow shifts and rebuilds each primary from the two secondaries it belongs to (R from M+Y, G from C+Y, B from C+M, averaged). Slider labels follow the mode (R/G/B vs C/M/Y).
 
-- [ ] [`src/effects.rs`](src/effects.rs) — `ChannelShiftUniforms` gains `mode: f32` (0 = RGB, 1 = CMY), now 36 bytes (still fits the shared 64-byte buffer; all-f32, no Pod padding). Default `mode: 0.0`. UI: a `Pairing` RGB/CMY `selectable_value` pair; offset slider labels switch R/G/B ↔ C/M/Y with the mode.
-- [ ] [`shaders/chnlshft.wgsl`](shaders/chnlshft.wgsl) — `Uniforms` gains `mode: f32`; `fs_main` takes the three shifted samples once, then branches on `mode`: RGB picks each primary from its own sample; CMY averages the two secondaries containing each primary.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- `ChannelShiftUniforms` gains `mode: f32` (0 = RGB, 1 = CMY), now 36 bytes (still fits the shared 64-byte buffer; all-f32, no Pod padding). Default `mode: 0.0`. UI: a `Pairing` RGB/CMY `selectable_value` pair; offset slider labels switch R/G/B "�- C/M/Y with the mode.
+- [ ] [`shaders/chnlshft.wgsl`](shaders/chnlshft.wgsl) ""- `Uniforms` gains `mode: f32`; `fs_main` takes the three shifted samples once, then branches on `mode`: RGB picks each primary from its own sample; CMY averages the two secondaries containing each primary.
 
-## 2026-06-09 — UI: group effect list by category (branch `feat/ui-effect-groups`)
+## 2026-06-09 ""- UI: group effect list by category (branch `feat/ui-effect-groups`)
 
 Grouped the effect picker list under category headings (highlighted: strong + accent color). Two groups: "channel & split" (chromatic, channel shift) and "color & tone" (invert, grayscale, hue, saturation, brightness, contrast).
 
-- [ ] [`src/effects.rs`](src/effects.rs) — added `EffectKind::CATEGORIES`: `&[(&str, &[EffectKind])]` of group heading + kinds in display order (flattens to same order as `ALL`).
-- [ ] [`src/main.rs`](src/main.rs) — effect picker iterates `CATEGORIES`: per group, a highlighted `RichText` heading (strong + `hyperlink_color`) then a `selectable_label` per kind. Replaces the flat `ALL` loop.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- added `EffectKind::CATEGORIES`: `&[(&str, &[EffectKind])]` of group heading + kinds in display order (flattens to same order as `ALL`).
+- [ ] [`src/main.rs`](src/main.rs) ""- effect picker iterates `CATEGORIES`: per group, a highlighted `RichText` heading (strong + `hyperlink_color`) then a `selectable_label` per kind. Replaces the flat `ALL` loop.
 
-## 2026-06-09 — UI: effect list instead of dropdown (branch `feat/ui-effect-list`)
+## 2026-06-09 ""- UI: effect list instead of dropdown (branch `feat/ui-effect-list`)
 
 Replaced the `Effect` ComboBox with an always-visible clickable list: one `selectable_label` per `EffectKind`, highlighting the active kind. Clicking a different row swaps in that effect's defaults (same behaviour as before). All effects now visible at a glance, no menu to open.
 
-- [ ] [`src/main.rs`](src/main.rs) — side panel: `ComboBox` effect picker → `ui.label("Effect")` + a `selectable_label` per `EffectKind::ALL`; click a non-active row to switch via `k.default_effect()`. Subtitle now reads from the (possibly just-changed) active kind.
+- [ ] [`src/main.rs`](src/main.rs) ""- side panel: `ComboBox` effect picker "�- `ui.label("Effect")` + a `selectable_label` per `EffectKind::ALL`; click a non-active row to switch via `k.default_effect()`. Subtitle now reads from the (possibly just-changed) active kind.
 
-## 2026-06-09 — v0.2: Effect trait + channel/color effects (branch `feat/effects-trait-color`)
+## 2026-06-09 ""- v0.2: Effect trait + channel/color effects (branch `feat/effects-trait-color`)
 
-Turned the hard-coded single-effect path into a dispatch enum with an effect-selection dropdown, then added the v0.2 channel/color cluster. One WGSL file + one uniform struct per effect; the renderer builds one pipeline per `EffectKind` (shared bind-group layout, sampler, uniform buffer) — adding an effect is mechanical, no renderer rewrite. UI shows the styled id; source enum stays ascii.
+Turned the hard-coded single-effect path into a dispatch enum with an effect-selection dropdown, then added the v0.2 channel/color cluster. One WGSL file + one uniform struct per effect; the renderer builds one pipeline per `EffectKind` (shared bind-group layout, sampler, uniform buffer) ""- adding an effect is mechanical, no renderer rewrite. UI shows the styled id; source enum stays ascii.
 
-- [ ] [`src/effects.rs`](src/effects.rs) — rewritten: per-effect `#[repr(C)]` Pod uniform structs (`ChromaticUniforms`, `ChannelShiftUniforms`, `Invert/Grayscale/Hue/Saturation/Brightness/ContrastUniforms`); `EffectKind` enum (`ALL`, `label`, `subtitle`, `shader_source`, `default_effect`); `Effect` dispatch enum (`kind`, `uniform_bytes`, `reset`, `drag`, `draggable`, `ui`). `CanvasDrag` kept; chromatic + channel-shift impl it (wrap-cycle). Channel shift is deliberately distinct from chromatic: non-zero green offset (3-way fan default), and its drag fans all three channels (green perpendicular at half) — chromatic can only do a symmetric R/B split around a fixed green. Shared `cycle_checkbox` helper.
-- [ ] [`src/renderer.rs`](src/renderer.rs) — `RenderResources` now holds `HashMap<EffectKind, EffectPipeline>` (on-screen + offscreen pair built per kind in `new`); one shared 64-byte uniform buffer (sized to the largest struct). `ChromaticCallback` → `EffectCallback { effect, upload }`; `prepare`/`paint`/`render_to_rgba` pick the pipeline by `effect.kind()` and write `effect.uniform_bytes()`. Added a `naga` test (`all_shaders_validate`) that parses + validates every effect's WGSL (uniform layout included) without a GPU.
-- [ ] [`src/main.rs`](src/main.rs) — `params: ChromaticUniforms` → `effect: Effect`; `ComboBox` effect picker (styled id + plain subtitle); per-effect controls via `effect.ui(ui)`; drag routes through `effect.drag()` gated on `effect.draggable()`; `Reset` calls `effect.reset()`; save uses `self.effect`.
-- [ ] [`shaders/chnlshft.wgsl`](shaders/chnlshft.wgsl) — new: per-channel UV offset sample with cycle clamp.
-- [ ] [`shaders/invert.wgsl`](shaders/invert.wgsl) — new: `mix(c, 1-c, amount)`.
-- [ ] [`shaders/grayscale.wgsl`](shaders/grayscale.wgsl) — new: luma desaturate, `amount` mix.
-- [ ] [`shaders/hue.wgsl`](shaders/hue.wgsl) — new: luminance-preserving hue rotation (SVG feColorMatrix coefficients).
-- [ ] [`shaders/saturation.wgsl`](shaders/saturation.wgsl) — new: scale chroma around luma.
-- [ ] [`shaders/brightness.wgsl`](shaders/brightness.wgsl) — new: additive, clamped.
-- [ ] [`shaders/contrast.wgsl`](shaders/contrast.wgsl) — new: expand/compress around mid-gray.
-- [ ] [`CLAUDE.md`](CLAUDE.md) — Status: v0.2 in progress, effects listed; Next points to v0.3.
-- [ ] [`README.md`](README.md) — Features/Usage updated for the effect dropdown + the eight channel/color effects.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- rewritten: per-effect `#[repr(C)]` Pod uniform structs (`ChromaticUniforms`, `ChannelShiftUniforms`, `Invert/Grayscale/Hue/Saturation/Brightness/ContrastUniforms`); `EffectKind` enum (`ALL`, `label`, `subtitle`, `shader_source`, `default_effect`); `Effect` dispatch enum (`kind`, `uniform_bytes`, `reset`, `drag`, `draggable`, `ui`). `CanvasDrag` kept; chromatic + channel-shift impl it (wrap-cycle). Channel shift is deliberately distinct from chromatic: non-zero green offset (3-way fan default), and its drag fans all three channels (green perpendicular at half) ""- chromatic can only do a symmetric R/B split around a fixed green. Shared `cycle_checkbox` helper.
+- [ ] [`src/renderer.rs`](src/renderer.rs) ""- `RenderResources` now holds `HashMap<EffectKind, EffectPipeline>` (on-screen + offscreen pair built per kind in `new`); one shared 64-byte uniform buffer (sized to the largest struct). `ChromaticCallback` "�- `EffectCallback { effect, upload }`; `prepare`/`paint`/`render_to_rgba` pick the pipeline by `effect.kind()` and write `effect.uniform_bytes()`. Added a `naga` test (`all_shaders_validate`) that parses + validates every effect's WGSL (uniform layout included) without a GPU.
+- [ ] [`src/main.rs`](src/main.rs) ""- `params: ChromaticUniforms` "�- `effect: Effect`; `ComboBox` effect picker (styled id + plain subtitle); per-effect controls via `effect.ui(ui)`; drag routes through `effect.drag()` gated on `effect.draggable()`; `Reset` calls `effect.reset()`; save uses `self.effect`.
+- [ ] [`shaders/chnlshft.wgsl`](shaders/chnlshft.wgsl) ""- new: per-channel UV offset sample with cycle clamp.
+- [ ] [`shaders/invert.wgsl`](shaders/invert.wgsl) ""- new: `mix(c, 1-c, amount)`.
+- [ ] [`shaders/grayscale.wgsl`](shaders/grayscale.wgsl) ""- new: luma desaturate, `amount` mix.
+- [ ] [`shaders/hue.wgsl`](shaders/hue.wgsl) ""- new: luminance-preserving hue rotation (SVG feColorMatrix coefficients).
+- [ ] [`shaders/saturation.wgsl`](shaders/saturation.wgsl) ""- new: scale chroma around luma.
+- [ ] [`shaders/brightness.wgsl`](shaders/brightness.wgsl) ""- new: additive, clamped.
+- [ ] [`shaders/contrast.wgsl`](shaders/contrast.wgsl) ""- new: expand/compress around mid-gray.
+- [ ] [`CLAUDE.md`](CLAUDE.md) ""- Status: v0.2 in progress, effects listed; Next points to v0.3.
+- [ ] [`README.md`](README.md) ""- Features/Usage updated for the effect dropdown + the eight channel/color effects.
 
-## 2026-06-09 — Apply chosen effect ids to roadmap (branch `docs/roadmap`)
+## 2026-06-09 ""- Apply chosen effect ids to roadmap (branch `docs/roadmap`)
 
 User picked the styled ids in `NAMING.md`; applied them into the roadmap.
 
-- [ ] [`ROADMAP.md`](ROADMAP.md) — each effect bullet now leads with its chosen styled id + plain name in parens (`chrmabrr8`, `chnl$hft`, `1nvrt`, tone ops `d3z2luma`/`h3u$hft`/`s4tr8`/`br1ghtns`/`cntrst`, `w4v3`, `blkdsp`, `pxl8`, `palm0$`, `mrr`, `w4rp`, `crt`, `hlft`, `dthr`, `thrsh`, `bl00mbrn`, `sl1c3rpt`, `pxlsrt`, `t4p3`, `m0sh`, `chnlsmr`, `1ntrf3rns`, `zmap`+`lnz`/`grd`/`d0tz`/`sld`, `lut`, `sbpx`, `outln`, `fl00d`, `prsm`, `txt`, `c0mp`, `frm`, `jpgx`, `pngx`, `bytbnd`, `4sc11`, `3moj`, `n1ghtv1$`, `l0fi`, `v4por`). Added a note that styled ids are display-only; source enum stays ascii.
-- [ ] [`NAMING.md`](NAMING.md) — user-filled selections (boxes ticked).
+- [ ] [`ROADMAP.md`](ROADMAP.md) ""- each effect bullet now leads with its chosen styled id + plain name in parens (`chrmabrr8`, `chnl$hft`, `1nvrt`, tone ops `d3z2luma`/`h3u$hft`/`s4tr8`/`br1ghtns`/`cntrst`, `w4v3`, `blkdsp`, `pxl8`, `palm0$`, `mrr`, `w4rp`, `crt`, `hlft`, `dthr`, `thrsh`, `bl00mbrn`, `sl1c3rpt`, `pxlsrt`, `t4p3`, `m0sh`, `chnlsmr`, `1ntrf3rns`, `zmap`+`lnz`/`grd`/`d0tz`/`sld`, `lut`, `sbpx`, `outln`, `fl00d`, `prsm`, `txt`, `c0mp`, `frm`, `jpgx`, `pngx`, `bytbnd`, `4sc11`, `3moj`, `n1ghtv1$`, `l0fi`, `v4por`). Added a note that styled ids are display-only; source enum stays ascii.
+- [ ] [`NAMING.md`](NAMING.md) ""- user-filled selections (boxes ticked).
 
-## 2026-06-08 — Effect naming worksheet (branch `docs/roadmap`)
+## 2026-06-08 ""- Effect naming worksheet (branch `docs/roadmap`)
 
-- [ ] [`NAMING.md`](NAMING.md) — checkbox worksheet of styled (lowercase, vowel-dropped, light-leet) id suggestions per effect, for the user to manually pick. Originals only (avoids other apps' tokens). To be applied to ROADMAP/code once chosen.
+- [ ] [`NAMING.md`](NAMING.md) ""- checkbox worksheet of styled (lowercase, vowel-dropped, light-leet) id suggestions per effect, for the user to manually pick. Originals only (avoids other apps' tokens). To be applied to ROADMAP/code once chosen.
 
-## 2026-06-08 — Roadmap (brand-clean, generic naming) (branch `docs/roadmap`)
+## 2026-06-08 ""- Roadmap (brand-clean, generic naming) (branch `docs/roadmap`)
 
 Distilled the research notes into an own-voice roadmap; removed all third-party product/brand references and proprietary/trademarked effect names so there's no legal exposure. (The raw research artifact `compass_artifact_*.md` was deleted from the repo, not committed.)
 
-- [ ] [`ROADMAP.md`](ROADMAP.md) — new: phased plan v0.2 → v1.0 + beyond, aligned to current state (v0.1 + drag/cyclic/multi-format export done). Generic effect names only (channel shift, block displace, pixel sort, halftone, dither, threshold, analog tape, directional smear, heightfield 3D, gradient map, edge detect, byte corruption, ASCII/emoji mosaic, …). Design principles, dependency graph, explicit out-of-scope (video/AI/AR/segmentation/cloud/paywall).
-- [ ] [`CLAUDE.md`](CLAUDE.md) — Status refreshed: v0.1 milestone complete + extras; points to `ROADMAP.md` for the phased plan; fixed stale `rfd`/portal note (now in-app `egui` browser).
+- [ ] [`ROADMAP.md`](ROADMAP.md) ""- new: phased plan v0.2 "�- v1.0 + beyond, aligned to current state (v0.1 + drag/cyclic/multi-format export done). Generic effect names only (channel shift, block displace, pixel sort, halftone, dither, threshold, analog tape, directional smear, heightfield 3D, gradient map, edge detect, byte corruption, ASCII/emoji mosaic, ""�). Design principles, dependency graph, explicit out-of-scope (video/AI/AR/segmentation/cloud/paywall).
+- [ ] [`CLAUDE.md`](CLAUDE.md) ""- Status refreshed: v0.1 milestone complete + extras; points to `ROADMAP.md` for the phased plan; fixed stale `rfd`/portal note (now in-app `egui` browser).
 
-## 2026-06-08 — Step 7: README (branch `docs/readme`)
+## 2026-06-08 ""- Step 7: README (branch `docs/readme`)
 
-- [ ] [`README.md`](README.md) — expanded from stub: description, Features, Build & run, Usage, kept Requirements, Roadmap, Contributing, License. No screenshot/sample assets until v1.0.
+- [ ] [`README.md`](README.md) ""- expanded from stub: description, Features, Build & run, Usage, kept Requirements, Roadmap, Contributing, License. No screenshot/sample assets until v1.0.
 
-## 2026-06-08 — Cycle on/off toggle (default off) (branch `feat/ui-canvas-mouse-drag`)
+## 2026-06-08 ""- Cycle on/off toggle (default off) (branch `feat/ui-canvas-mouse-drag`)
 
 Cycling is now opt-in: off by default (no wrapped edge seam), toggled by a checkbox. The Repeat sampler stays; a per-draw flag decides wrap vs clamp.
 
-- [ ] [`src/effects.rs`](src/effects.rs) — `ChromaticUniforms._pad` → `cycle: f32` (1.0 wrap / 0.0 clamp); `Default` sets `cycle = 0.0`.
-- [ ] [`shaders/chromatic.wgsl`](shaders/chromatic.wgsl) — `Uniforms._pad` → `cycle`; fragment clamps the R/B sample coords to [0,1] when `cycle < 0.5`, samples raw (wraps via Repeat) when on.
-- [ ] [`src/main.rs`](src/main.rs) — "Cycle edges (wrap)" checkbox mirrored through `params.cycle` (f32 ↔ bool).
+- [ ] [`src/effects.rs`](src/effects.rs) ""- `ChromaticUniforms._pad` "�- `cycle: f32` (1.0 wrap / 0.0 clamp); `Default` sets `cycle = 0.0`.
+- [ ] [`shaders/chromatic.wgsl`](shaders/chromatic.wgsl) ""- `Uniforms._pad` "�- `cycle`; fragment clamps the R/B sample coords to [0,1] when `cycle < 0.5`, samples raw (wraps via Repeat) when on.
+- [ ] [`src/main.rs`](src/main.rs) ""- "Cycle edges (wrap)" checkbox mirrored through `params.cycle` (f32 "�- bool).
 
-## 2026-06-08 — Cyclic/infinite drag (wrap + repeat sampler) (branch `feat/ui-canvas-mouse-drag`)
+## 2026-06-08 ""- Cyclic/infinite drag (wrap + repeat sampler) (branch `feat/ui-canvas-mouse-drag`)
 
 Drag offset no longer hits a wall: the sampler wraps and the offset cycles (period 1.0), so dragging is effectively infinite and seamless.
 
-- [ ] [`shaders/chromatic.wgsl`](shaders/chromatic.wgsl) — removed the `clamp(uv ± d, 0, 1)` on the R/B sample coords; samples raw `uv ± d` so the Repeat sampler wraps (cyclic) instead of edge-smearing.
-- [ ] [`src/renderer.rs`](src/renderer.rs) — sampler address mode `ClampToEdge` → `Repeat` (u/v/w).
-- [ ] [`src/effects.rs`](src/effects.rs) — `CanvasDrag::drag` now wraps each offset component into `(-0.5, 0.5]` via new `wrap_unit` (period 1.0) instead of clamping; const `CHROMATIC_OFFSET_LIMIT` (0.05) → `CHROMATIC_OFFSET_RANGE` (0.5, one full period).
-- [ ] [`src/main.rs`](src/main.rs) — slider range uses `CHROMATIC_OFFSET_RANGE` (±0.5, one period).
-- [ ] [`CLAUDE.md`](CLAUDE.md) — sampler note updated: repeat address mode + shader must not clamp coords.
+- [ ] [`shaders/chromatic.wgsl`](shaders/chromatic.wgsl) ""- removed the `clamp(uv ± d, 0, 1)` on the R/B sample coords; samples raw `uv ± d` so the Repeat sampler wraps (cyclic) instead of edge-smearing.
+- [ ] [`src/renderer.rs`](src/renderer.rs) ""- sampler address mode `ClampToEdge` "�- `Repeat` (u/v/w).
+- [ ] [`src/effects.rs`](src/effects.rs) ""- `CanvasDrag::drag` now wraps each offset component into `(-0.5, 0.5]` via new `wrap_unit` (period 1.0) instead of clamping; const `CHROMATIC_OFFSET_LIMIT` (0.05) "�- `CHROMATIC_OFFSET_RANGE` (0.5, one full period).
+- [ ] [`src/main.rs`](src/main.rs) ""- slider range uses `CHROMATIC_OFFSET_RANGE` ("�0.5, one period).
+- [ ] [`CLAUDE.md`](CLAUDE.md) ""- sampler note updated: repeat address mode + shader must not clamp coords.
 
-## 2026-06-08 — Mouse drag on canvas to manipulate effects (branch `feat/ui-canvas-mouse-drag`)
+## 2026-06-08 ""- Mouse drag on canvas to manipulate effects (branch `feat/ui-canvas-mouse-drag`)
 
 Major feature: the image canvas is now a direct-manipulation surface. Built as a reusable extension point for all future effects, wired up for chromatic aberration first.
 
-- [ ] [`src/effects.rs`](src/effects.rs) — new `CanvasDrag` trait (`drag(&mut self, du, dv)` with resolution-normalized deltas, 1.0 == full image) + `CHROMATIC_OFFSET_LIMIT` const. `impl CanvasDrag for ChromaticUniforms` pushes the RGB-split offset, clamped to ±limit.
-- [ ] [`src/main.rs`](src/main.rs) — canvas allocated with `Sense::drag()`; a drag forwards the rect-normalized delta to `self.params.drag(...)`; Grab/Grabbing cursor on hover/drag. Sliders widened to symmetric `-limit..=limit` so they stay in sync with drag; added "Drag on the image…" hint.
-- [ ] [`CLAUDE.md`](CLAUDE.md) — architecture note: direct manipulation is an effect concern via `CanvasDrag`; new effects add drag by `impl CanvasDrag`, canvas routing stays generic.
+- [ ] [`src/effects.rs`](src/effects.rs) ""- new `CanvasDrag` trait (`drag(&mut self, du, dv)` with resolution-normalized deltas, 1.0 == full image) + `CHROMATIC_OFFSET_LIMIT` const. `impl CanvasDrag for ChromaticUniforms` pushes the RGB-split offset, clamped to "�limit.
+- [ ] [`src/main.rs`](src/main.rs) ""- canvas allocated with `Sense::drag()`; a drag forwards the rect-normalized delta to `self.params.drag(...)`; Grab/Grabbing cursor on hover/drag. Sliders widened to symmetric `-limit..=limit` so they stay in sync with drag; added "Drag on the image""�" hint.
+- [ ] [`CLAUDE.md`](CLAUDE.md) ""- architecture note: direct manipulation is an effect concern via `CanvasDrag`; new effects add drag by `impl CanvasDrag`, canvas routing stays generic.
 
-## 2026-06-08 — Save dialog defaults to source image's directory (branch `fix/io-save-default-dir`)
+## 2026-06-08 ""- Save dialog defaults to source image's directory (branch `fix/io-save-default-dir`)
 
-- [ ] [`src/picker.rs`](src/picker.rs) — `SaveDialog::open` gains a `start_dir: Option<PathBuf>` arg; when `Some`, the browser opens there, else keeps the last-used dir.
-- [ ] [`src/main.rs`](src/main.rs) — track `source_dir` (parent of the loaded image, set in `load_image`); pass it to `save_dialog.open` so saving defaults to the original picture's folder. `None` (home/last-used) until a real image is loaded.
+- [ ] [`src/picker.rs`](src/picker.rs) ""- `SaveDialog::open` gains a `start_dir: Option<PathBuf>` arg; when `Some`, the browser opens there, else keeps the last-used dir.
+- [ ] [`src/main.rs`](src/main.rs) ""- track `source_dir` (parent of the loaded image, set in `load_image`); pass it to `save_dialog.open` so saving defaults to the original picture's folder. `None` (home/last-used) until a real image is loaded.
 
-## 2026-06-08 — Remove review push gate (branch `feat/io-png-export`)
+## 2026-06-08 ""- Remove review push gate (branch `feat/io-png-export`)
 
-- [ ] [`.githooks/pre-push`](.githooks/pre-push) — deleted; unset `git config core.hooksPath` so no pre-push hook runs. REVIEW.md kept as a plain journal (checkboxes now informational, not enforced).
-- [ ] [`CLAUDE.md`](CLAUDE.md) — dropped the pre-push-guard bullet from the Branching & workflow section.
-- [ ] [`REVIEW.md`](REVIEW.md) — header no longer describes a guard; notes boxes are informational only.
+- [ ] [`.githooks/pre-push`](.githooks/pre-push) ""- deleted; unset `git config core.hooksPath` so no pre-push hook runs. REVIEW.md kept as a plain journal (checkboxes now informational, not enforced).
+- [ ] [`CLAUDE.md`](CLAUDE.md) ""- dropped the pre-push-guard bullet from the Branching & workflow section.
+- [ ] [`REVIEW.md`](REVIEW.md) ""- header no longer describes a guard; notes boxes are informational only.
 
-## 2026-06-08 — Save: timestamped default name, multi-format, preserve source (branch `feat/io-png-export`)
+## 2026-06-08 ""- Save: timestamped default name, multi-format, preserve source (branch `feat/io-png-export`)
 
-- [ ] [`src/main.rs`](src/main.rs) — `source_ext` field (loaded image's extension, lowercased; `"png"` for placeholder) set in `load_image`. New pure-std `timestamp()` (`YYYYMMDD-HHMMSS` UTC, Hinnant civil-date — no chrono). Save button seeds default name `pixrupt_<timestamp>.<source_ext>` and passes it to the dialog. `save_png` → `save_image`: format chosen from the output path's extension; native resolution preserved; JPEG path drops alpha (RGBA→RGB), others encode RGBA.
-- [ ] [`src/picker.rs`](src/picker.rs) — `SaveDialog` no longer forces `.png`: `open(suggested_name, fallback_ext)` seeds the field; on save the user's typed extension is kept, `fallback_ext` appended only when none is typed. Window/title renamed "Save image"; added a hint that the extension picks the format.
+- [ ] [`src/main.rs`](src/main.rs) ""- `source_ext` field (loaded image's extension, lowercased; `"png"` for placeholder) set in `load_image`. New pure-std `timestamp()` (`YYYYMMDD-HHMMSS` UTC, Hinnant civil-date ""- no chrono). Save button seeds default name `pixrupt_<timestamp>.<source_ext>` and passes it to the dialog. `save_png` "�- `save_image`: format chosen from the output path's extension; native resolution preserved; JPEG path drops alpha (RGBA"�-RGB), others encode RGBA.
+- [ ] [`src/picker.rs`](src/picker.rs) ""- `SaveDialog` no longer forces `.png`: `open(suggested_name, fallback_ext)` seeds the field; on save the user's typed extension is kept, `fallback_ext` appended only when none is typed. Window/title renamed "Save image"; added a hint that the extension picks the format.
 
-## 2026-06-08 — Step 6: save PNG (branch `feat/io-png-export`)
+## 2026-06-08 ""- Step 6: save PNG (branch `feat/io-png-export`)
 
-- [ ] [`src/renderer.rs`](src/renderer.rs) — added offscreen PNG export. New `SAVE_FORMAT` (`Rgba8UnormSrgb`, no swizzle on readback), factored pipeline creation into `build_pipeline`, added second `offscreen_pipeline` targeting `SAVE_FORMAT`. New `render_to_rgba(device, queue, w, h, params)`: renders the effect into a native-res offscreen texture, `copy_texture_to_buffer` with 256-byte-aligned `bytes_per_row` (`div_ceil`), maps the readback buffer (blocks on `poll(Wait)`), strips row padding → tightly-packed RGBA. Errs if no image loaded.
-- [ ] [`src/picker.rs`](src/picker.rs) — added `SaveDialog` (dir browse + editable filename, `.png` extension enforced) returning the chosen output path; factored shared `default_dir()` and `subdirs()` helpers (FilePicker::new now uses `default_dir`).
-- [ ] [`src/main.rs`](src/main.rs) — `save_dialog: SaveDialog` field; "Save PNG…" button beside "Load image…"; `save_png(path, frame)` pulls the wgpu render state from `eframe::Frame`, calls `render_to_rgba` under the renderer read-lock, encodes via `image::save_buffer` (Rgba8); errors shown in the red panel label. Build + clippy clean.
+- [ ] [`src/renderer.rs`](src/renderer.rs) ""- added offscreen PNG export. New `SAVE_FORMAT` (`Rgba8UnormSrgb`, no swizzle on readback), factored pipeline creation into `build_pipeline`, added second `offscreen_pipeline` targeting `SAVE_FORMAT`. New `render_to_rgba(device, queue, w, h, params)`: renders the effect into a native-res offscreen texture, `copy_texture_to_buffer` with 256-byte-aligned `bytes_per_row` (`div_ceil`), maps the readback buffer (blocks on `poll(Wait)`), strips row padding "�- tightly-packed RGBA. Errs if no image loaded.
+- [ ] [`src/picker.rs`](src/picker.rs) ""- added `SaveDialog` (dir browse + editable filename, `.png` extension enforced) returning the chosen output path; factored shared `default_dir()` and `subdirs()` helpers (FilePicker::new now uses `default_dir`).
+- [ ] [`src/main.rs`](src/main.rs) ""- `save_dialog: SaveDialog` field; "Save PNG""�" button beside "Load image""�"; `save_png(path, frame)` pulls the wgpu render state from `eframe::Frame`, calls `render_to_rgba` under the renderer read-lock, encodes via `image::save_buffer` (Rgba8); errors shown in the red panel label. Build + clippy clean.
 
-## 2026-06-08 — Document branching & workflow
+## 2026-06-08 ""- Document branching & workflow
 
-- [ ] [`CLAUDE.md`](CLAUDE.md) — new "Branching & workflow" section: `main` is integration-only (must build + clippy-clean, no direct feature commits); all work on short-lived topic branches named `<type>/<area>-<slug>` (types feat/fix/refactor/perf/docs/chore/test; areas effects/renderer/shaders/ui/io/build/meta) with examples; merge via Forgejo MR or local `--no-ff`, delete after; sign-off commits; `REVIEW.md` top-region merge-conflict guidance (keep all sections); guard/box reminder. Governance-only files may bypass branching.
+- [ ] [`CLAUDE.md`](CLAUDE.md) ""- new "Branching & workflow" section: `main` is integration-only (must build + clippy-clean, no direct feature commits); all work on short-lived topic branches named `<type>/<area>-<slug>` (types feat/fix/refactor/perf/docs/chore/test; areas effects/renderer/shaders/ui/io/build/meta) with examples; merge via Forgejo MR or local `--no-ff`, delete after; sign-off commits; `REVIEW.md` top-region merge-conflict guidance (keep all sections); guard/box reminder. Governance-only files may bypass branching.
 
-## 2026-06-08 — Switch DCO → CLA (solo project, retain relicensing control)
+## 2026-06-08 ""- Switch DCO "�- CLA (solo project, retain relicensing control)
 
-License unchanged (GPL-3.0-or-later). Replaced the inbound-contribution process: DCO (which forbids relicensing) → a CLA that grants the maintainer the right to relicense, so a solo author keeps full licensing control.
+License unchanged (GPL-3.0-or-later). Replaced the inbound-contribution process: DCO (which forbids relicensing) "�- a CLA that grants the maintainer the right to relicense, so a solo author keeps full licensing control.
 
-- [x] [`CLA.md`](CLA.md) — new: Individual CLA, adapted from Apache ICLA v2.0 (license-grant style — contributor retains copyright). Broad copyright + patent license to the Project Owner, explicit right to relicense/dual-license (GPL/other OSS/proprietary), third-party-material clause, AS-IS. Top-of-file unvetted-template disclaimer (lawyer review before commercial use). Acceptance is manual via a statement in the first merge-request description (no Forgejo CLA bot) — not a `Signed-off-by` trailer.
-- [x] [`CONTRIBUTING.md`](CONTRIBUTING.md) — rewritten: solo project, external contributions not solicited / accepted only by invitation, bug reports via issues; CLA (not DCO) covers any accepted code, agreed by acknowledging it in the first merge-request description (Forgejo terminology, no sign-off).
-- [x] [`DCO`](DCO) — deleted (replaced by CLA).
-- [x] [`README.md`](README.md) — Contributing section reworded: solo project, points at CLA instead of DCO sign-off.
-- [x] [`.githooks/pre-push`](.githooks/pre-push) — exempt-paths list `DCO` → `CLA.md`.
+- [x] [`CLA.md`](CLA.md) ""- new: Individual CLA, adapted from Apache ICLA v2.0 (license-grant style ""- contributor retains copyright). Broad copyright + patent license to the Project Owner, explicit right to relicense/dual-license (GPL/other OSS/proprietary), third-party-material clause, AS-IS. Top-of-file unvetted-template disclaimer (lawyer review before commercial use). Acceptance is manual via a statement in the first merge-request description (no Forgejo CLA bot) ""- not a `Signed-off-by` trailer.
+- [x] [`CONTRIBUTING.md`](CONTRIBUTING.md) ""- rewritten: solo project, external contributions not solicited / accepted only by invitation, bug reports via issues; CLA (not DCO) covers any accepted code, agreed by acknowledging it in the first merge-request description (Forgejo terminology, no sign-off).
+- [x] [`DCO`](DCO) ""- deleted (replaced by CLA).
+- [x] [`README.md`](README.md) ""- Contributing section reworded: solo project, points at CLA instead of DCO sign-off.
+- [x] [`.githooks/pre-push`](.githooks/pre-push) ""- exempt-paths list `DCO` "�- `CLA.md`.
 
-## 2026-06-08 — Clippy fixes
+## 2026-06-08 ""- Clippy fixes
 
-- [x] [`src/picker.rs`](src/picker.rs) — `clippy::unnecessary_sort_by`: `sort_by(|a,b| a.0.to_lowercase().cmp(&b.0.to_lowercase()))` → `sort_by_key(|a| a.0.to_lowercase())` for both `dirs` and `files`.
-- [x] [`src/main.rs`](src/main.rs) — `clippy::doc_overindented_list_items`: dedented the wrapped continuation line of the module-doc "this file" bullet to 4 spaces. Clippy now clean.
+- [x] [`src/picker.rs`](src/picker.rs) ""- `clippy::unnecessary_sort_by`: `sort_by(|a,b| a.0.to_lowercase().cmp(&b.0.to_lowercase()))` "�- `sort_by_key(|a| a.0.to_lowercase())` for both `dirs` and `files`.
+- [x] [`src/main.rs`](src/main.rs) ""- `clippy::doc_overindented_list_items`: dedented the wrapped continuation line of the module-doc "this file" bullet to 4 spaces. Clippy now clean.
 
-## 2026-06-08 — Add rustfmt config
+## 2026-06-08 ""- Add rustfmt config
 
-- [x] [`rustfmt.toml`](rustfmt.toml) — new: `max_width = 100`, `newline_style = "Unix"` (stable); `wrap_comments`, `comment_width = 80`, `format_code_in_doc_comments` (nightly-only — need `cargo +nightly fmt`, stable ignores with a warning).
-- [x] [`src/main.rs`](src/main.rs) — reformatted by `cargo fmt` under new config (slider `ui.add(...)` calls joined to single lines, import order). No logic change.
-- [x] [`src/renderer.rs`](src/renderer.rs) — reformatted by `cargo fmt` under new config. No logic change.
+- [x] [`rustfmt.toml`](rustfmt.toml) ""- new: `max_width = 100`, `newline_style = "Unix"` (stable); `wrap_comments`, `comment_width = 80`, `format_code_in_doc_comments` (nightly-only ""- need `cargo +nightly fmt`, stable ignores with a warning).
+- [x] [`src/main.rs`](src/main.rs) ""- reformatted by `cargo fmt` under new config (slider `ui.add(...)` calls joined to single lines, import order). No logic change.
+- [x] [`src/renderer.rs`](src/renderer.rs) ""- reformatted by `cargo fmt` under new config. No logic change.
 
-## 2026-06-08 — README: GPU/Vulkan requirements
+## 2026-06-08 ""- README: GPU/Vulkan requirements
 
-- [x] [`README.md`](README.md) — added Requirements section: modern HW uses hardware Vulkan automatically; old HW without HW Vulkan (e.g. Bay Trail) needs Mesa lavapipe (`sudo xbps-install -S mesa-vulkan-lavapipe` on Void), software-rendered fallback; note that the GL backend is unusable (wgpu 24 EGL robust-access rejected by those drivers).
+- [x] [`README.md`](README.md) ""- added Requirements section: modern HW uses hardware Vulkan automatically; old HW without HW Vulkan (e.g. Bay Trail) needs Mesa lavapipe (`sudo xbps-install -S mesa-vulkan-lavapipe` on Void), software-rendered fallback; note that the GL backend is unusable (wgpu 24 EGL robust-access rejected by those drivers).
 
-## 2026-06-08 — Extract file picker into its own module
+## 2026-06-08 ""- Extract file picker into its own module
 
-- [x] [`src/picker.rs`](src/picker.rs) — new module: `FilePicker` struct (owns `open` flag + browsed `dir`), `new`/`open`/`show`. `show` renders the egui window and returns `Option<PathBuf>` (the chosen file this frame); moved `PICKER_EXTS`, dir scan/sort, and the deferred-action borrow pattern here from `main.rs`. No behavior change.
-- [x] [`src/main.rs`](src/main.rs) — `mod picker; use picker::FilePicker;`. Replaced `picker_open`/`picker_dir` fields + inline `show_picker`/`PICKER_EXTS` with a single `picker: FilePicker`. Button calls `self.picker.open()`; `update` calls `self.picker.show(ctx)` and loads any returned path. Builds clean.
+- [x] [`src/picker.rs`](src/picker.rs) ""- new module: `FilePicker` struct (owns `open` flag + browsed `dir`), `new`/`open`/`show`. `show` renders the egui window and returns `Option<PathBuf>` (the chosen file this frame); moved `PICKER_EXTS`, dir scan/sort, and the deferred-action borrow pattern here from `main.rs`. No behavior change.
+- [x] [`src/main.rs`](src/main.rs) ""- `mod picker; use picker::FilePicker;`. Replaced `picker_open`/`picker_dir` fields + inline `show_picker`/`PICKER_EXTS` with a single `picker: FilePicker`. Button calls `self.picker.open()`; `update` calls `self.picker.show(ctx)` and loads any returned path. Builds clean.
 
-## 2026-06-07 — Document main.rs
+## 2026-06-07 ""- Document main.rs
 
-- [x] [`src/main.rs`](src/main.rs) — added module-level doc comment (eframe ownership model, module split) and detailed inline comments across `Pixrupt`, `new` (type-map stash rationale), `show_picker` (immediate-mode deferred-action pattern, dir scan/sort), `load_image` (CPU-decode vs deferred GPU-upload split), and `update` (panels, aspect-fit math, paint callback). Comments only — no logic change; builds clean.
+- [x] [`src/main.rs`](src/main.rs) ""- added module-level doc comment (eframe ownership model, module split) and detailed inline comments across `Pixrupt`, `new` (type-map stash rationale), `show_picker` (immediate-mode deferred-action pattern, dir scan/sort), `load_image` (CPU-decode vs deferred GPU-upload split), and `update` (panels, aspect-fit math, paint callback). Comments only ""- no logic change; builds clean.
 
-## 2026-06-07 — Replace rfd with in-app egui file picker
+## 2026-06-07 ""- Replace rfd with in-app egui file picker
 
-- [x] [`src/main.rs`](src/main.rs) — dropped `rfd::FileDialog` (xdg-portal FileChooser unimplemented on this wlroots/dwl session — only wlr portal backend installed, no FileChooser impl, so `pick_file()` returned `None` and nothing opened). Added a minimal in-app picker: `picker_open`/`picker_dir` state, `PICKER_EXTS`, `show_picker()` renders an `egui::Window` browsing dirs (`../`, sorted subdirs) + image files via `std::fs::read_dir`, hidden entries skipped; clicking a file calls `load_image` and closes. Zero new deps. Builds clean.
-- [x] [`Cargo.toml`](Cargo.toml) — removed `rfd = "0.15"` dependency.
+- [x] [`src/main.rs`](src/main.rs) ""- dropped `rfd::FileDialog` (xdg-portal FileChooser unimplemented on this wlroots/dwl session ""- only wlr portal backend installed, no FileChooser impl, so `pick_file()` returned `None` and nothing opened). Added a minimal in-app picker: `picker_open`/`picker_dir` state, `PICKER_EXTS`, `show_picker()` renders an `egui::Window` browsing dirs (`../`, sorted subdirs) + image files via `std::fs::read_dir`, hidden entries skipped; clicking a file calls `load_image` and closes. Zero new deps. Builds clean.
+- [x] [`Cargo.toml`](Cargo.toml) ""- removed `rfd = "0.15"` dependency.
 
-## 2026-06-06 — Step 5: load image via file dialog
+## 2026-06-06 ""- Step 5: load image via file dialog
 
-- [x] [`src/main.rs`](src/main.rs) — "Load image…" button opens `rfd::FileDialog` (png/jpg/jpeg/bmp/gif/webp), decodes via `image::open` → RGBA8, updates `image_size` + queues `pending_upload` for next-frame GPU reload; decode errors shown as a red panel label (`error` field). Builds clean.
+- [x] [`src/main.rs`](src/main.rs) ""- "Load image""�" button opens `rfd::FileDialog` (png/jpg/jpeg/bmp/gif/webp), decodes via `image::open` "�- RGBA8, updates `image_size` + queues `pending_upload` for next-frame GPU reload; decode errors shown as a red panel label (`error` field). Builds clean.
 
-## 2026-06-06 — Step 3+4: wgpu canvas + chromatic shader
+## 2026-06-06 ""- Step 3+4: wgpu canvas + chromatic shader
 
-- [x] [`shaders/chromatic.wgsl`](shaders/chromatic.wgsl) — fullscreen-triangle vertex shader (3 verts from `vertex_index`, Y-flipped UVs) + chromatic-aberration fragment (R/+offset, G/center, B/-offset, scaled by strength, clamped).
-- [x] [`src/renderer.rs`](src/renderer.rs) — new module: `RenderResources` (pipeline, bind group layout [uniform/texture/sampler], clamp+linear sampler, uniform buffer); `TextureUpload`; `ChromaticCallback` impl `CallbackTrait` (`prepare` writes uniforms + uploads pending image, `paint` binds + draws 3 verts); `default_image` gradient+checker placeholder.
-- [x] [`src/main.rs`](src/main.rs) — `mod renderer`; `Pixrupt::new(cc)` builds resources into `callback_resources`; central panel aspect-fits a rect and adds the `egui_wgpu::Callback`; sliders drive `params` live. Builds clean.
+- [x] [`shaders/chromatic.wgsl`](shaders/chromatic.wgsl) ""- fullscreen-triangle vertex shader (3 verts from `vertex_index`, Y-flipped UVs) + chromatic-aberration fragment (R/+offset, G/center, B/-offset, scaled by strength, clamped).
+- [x] [`src/renderer.rs`](src/renderer.rs) ""- new module: `RenderResources` (pipeline, bind group layout [uniform/texture/sampler], clamp+linear sampler, uniform buffer); `TextureUpload`; `ChromaticCallback` impl `CallbackTrait` (`prepare` writes uniforms + uploads pending image, `paint` binds + draws 3 verts); `default_image` gradient+checker placeholder.
+- [x] [`src/main.rs`](src/main.rs) ""- `mod renderer`; `Pixrupt::new(cc)` builds resources into `callback_resources`; central panel aspect-fits a rect and adds the `egui_wgpu::Callback`; sliders drive `params` live. Builds clean.
 
-## 2026-06-06 — Step 2: effect params + side-panel sliders
+## 2026-06-06 ""- Step 2: effect params + side-panel sliders
 
-- [x] [`src/effects.rs`](src/effects.rs) — new module: `ChromaticUniforms` (`#[repr(C)]`, `Pod`/`Zeroable`, 16-byte padded) + `Default` (offset `[0.005, 0.0]`, strength `1.0`).
-- [x] [`src/main.rs`](src/main.rs) — `mod effects`; app holds `params: ChromaticUniforms`; left `SidePanel` with X/Y offset + strength sliders and a Reset button; central panel prints live values (no GPU yet). Compiles clean.
+- [x] [`src/effects.rs`](src/effects.rs) ""- new module: `ChromaticUniforms` (`#[repr(C)]`, `Pod`/`Zeroable`, 16-byte padded) + `Default` (offset `[0.005, 0.0]`, strength `1.0`).
+- [x] [`src/main.rs`](src/main.rs) ""- `mod effects`; app holds `params: ChromaticUniforms`; left `SidePanel` with X/Y offset + strength sliders and a Reset button; central panel prints live values (no GPU yet). Compiles clean.
 
-## 2026-06-04 — Step 1: scaffold + empty eframe window
+## 2026-06-04 ""- Step 1: scaffold + empty eframe window
 
-- [x] [`Cargo.toml`](Cargo.toml) — package metadata + `license = "GPL-3.0-or-later"`; pinned dep set (eframe/egui/egui-wgpu 0.31, wgpu 24, image 0.25, rfd 0.15, bytemuck 1, pollster 0.4, anyhow 1). wgpu features `angle`(→gles) + `vulkan-portability`(→vulkan) added: default build compiled only dx12/metal/webgpu → no Linux backend → `NoSuitableAdapterFound`. Note: GL still unusable on this Bay Trail laptop (wgpu 24 hardcodes EGL robust-access → `EGL_BAD_MATCH`); dev runs on lavapipe software Vulkan.
-- [x] [`src/main.rs`](src/main.rs) — eframe entry, forces `Renderer::Wgpu`, draws empty `CentralPanel`. SPDX header.
-- [x] [`CLAUDE.md`](CLAUDE.md) — Status updated: pre-code → in-progress, step 1 done / step 2 next; dev-machine lavapipe note.
-- [x] [`Cargo.lock`](Cargo.lock) — generated lockfile (pinned dep graph).
+- [x] [`Cargo.toml`](Cargo.toml) ""- package metadata + `license = "GPL-3.0-or-later"`; pinned dep set (eframe/egui/egui-wgpu 0.31, wgpu 24, image 0.25, rfd 0.15, bytemuck 1, pollster 0.4, anyhow 1). wgpu features `angle`("�-gles) + `vulkan-portability`("�-vulkan) added: default build compiled only dx12/metal/webgpu "�- no Linux backend "�- `NoSuitableAdapterFound`. Note: GL still unusable on this Bay Trail laptop (wgpu 24 hardcodes EGL robust-access "�- `EGL_BAD_MATCH`); dev runs on lavapipe software Vulkan.
+- [x] [`src/main.rs`](src/main.rs) ""- eframe entry, forces `Renderer::Wgpu`, draws empty `CentralPanel`. SPDX header.
+- [x] [`CLAUDE.md`](CLAUDE.md) ""- Status updated: pre-code "�- in-progress, step 1 done / step 2 next; dev-machine lavapipe note.
+- [x] [`Cargo.lock`](Cargo.lock) ""- generated lockfile (pinned dep graph).
 
-## 2026-06-04 — Checkbox-gated guard + append-only journal rule
+## 2026-06-04 ""- Checkbox-gated guard + append-only journal rule
 
-- [x] [`.githooks/pre-push`](.githooks/pre-push) — guard now requires a _checked_ box (`- [x]`) for each changed file; recorded-but-unchecked and missing both block the push.
-- [x] [`CLAUDE.md`](CLAUDE.md) — entries now link the file (`[\`path\`](path)`); added rule that `REVIEW.md` is an append-only journal (never edit/delete prior-day or committed/pushed entries; only append + check boxes).
+- [x] [`.githooks/pre-push`](.githooks/pre-push) ""- guard now requires a _checked_ box (`- [x]`) for each changed file; recorded-but-unchecked and missing both block the push.
+- [x] [`CLAUDE.md`](CLAUDE.md) ""- entries now link the file (`[\`path\`](path)`); added rule that `REVIEW.md` is an append-only journal (never edit/delete prior-day or committed/pushed entries; only append + check boxes).
 
-## 2026-06-04 — Review-log push guard (pre-push hook)
+## 2026-06-04 ""- Review-log push guard (pre-push hook)
 
-- [x] [`.githooks/pre-push`](.githooks/pre-push) — blocks `git push` unless every changed file has a checked box here. Locates the log via `git config pixrupt.reviewfile`, else `REVIEW.md`, else a `REVIEW*` search; matches by path substring so the log can be moved/restructured. Exempts the log itself, `.githooks/*`, `.gitignore`, `LICENSE*`, `DCO`, `*.lock`. Bypass: `git push --no-verify`.
+- [x] [`.githooks/pre-push`](.githooks/pre-push) ""- blocks `git push` unless every changed file has a checked box here. Locates the log via `git config pixrupt.reviewfile`, else `REVIEW.md`, else a `REVIEW*` search; matches by path substring so the log can be moved/restructured. Exempts the log itself, `.githooks/*`, `.gitignore`, `LICENSE*`, `DCO`, `*.lock`. Bypass: `git push --no-verify`.
 
-## 2026-06-04 — GPL-3.0-or-later licensing + DCO contribution process
+## 2026-06-04 ""- GPL-3.0-or-later licensing + DCO contribution process
 
-- [x] [`DCO`](DCO) — verbatim Developer Certificate of Origin v1.1 (canonical Linux Foundation text).
-- [x] [`CONTRIBUTING.md`](CONTRIBUTING.md) — Codeberg/Forgejo contribution flow (merge requests), DCO sign-off requirement + how-to (`git commit -s`, `--amend -s`, `rebase --signoff`), short non-committal future-CLA note.
-- [x] [`README.md`](README.md) — added License section (GPL-3.0-or-later, link to LICENSE) and Contributing pointer.
-- [x] [`LICENSE`](LICENSE) — unchanged; already full verbatim GPLv3.
+- [x] [`DCO`](DCO) ""- verbatim Developer Certificate of Origin v1.1 (canonical Linux Foundation text).
+- [x] [`CONTRIBUTING.md`](CONTRIBUTING.md) ""- Codeberg/Forgejo contribution flow (merge requests), DCO sign-off requirement + how-to (`git commit -s`, `--amend -s`, `rebase --signoff`), short non-committal future-CLA note.
+- [x] [`README.md`](README.md) ""- added License section (GPL-3.0-or-later, link to LICENSE) and Contributing pointer.
+- [x] [`LICENSE`](LICENSE) ""- unchanged; already full verbatim GPLv3.
 - [x] Skipped (do not exist yet): `Cargo.toml` (license field), `src/*.rs` (SPDX headers).
 
-## 2026-06-04 — Project bootstrap (CLAUDE.md, plan, review log)
+## 2026-06-04 ""- Project bootstrap (CLAUDE.md, plan, review log)
 
-- [x] [`PLAN.md`](PLAN.md) — stored the full pixrupt starter build plan (egui + wgpu chromatic-aberration milestone spec).
-- [x] [`CLAUDE.md`](CLAUDE.md) — guidance for future Claude sessions: build/run commands, target architecture, dependency constraints, and the project rule to track all changed files here.
-- [x] [`REVIEW.md`](REVIEW.md) — this review log.
+- [x] [`PLAN.md`](PLAN.md) ""- stored the full pixrupt starter build plan (egui + wgpu chromatic-aberration milestone spec).
+- [x] [`CLAUDE.md`](CLAUDE.md) ""- guidance for future Claude sessions: build/run commands, target architecture, dependency constraints, and the project rule to track all changed files here.
+- [x] [`REVIEW.md`](REVIEW.md) ""- this review log.
