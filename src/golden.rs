@@ -294,6 +294,19 @@ fn golden_images() {
             },
         ))],
     ));
+    // Tape at the tear cap with even spacing: covers the `even` branch and
+    // the loop's upper bound in one case.
+    cases.push((
+        "tape_even_tears".into(),
+        vec![EffectInstance::unmasked(Effect::Tape(
+            effects::TapeUniforms {
+                tears: 8.0,
+                even: 1.0,
+                tear_size: 0.6,
+                ..Default::default()
+            },
+        ))],
+    ));
     // Compute + mask: a compute entry must still compose through its mask
     // (dispatch -> copy into tmp -> mix), so the sort lands on one half only.
     cases.push((

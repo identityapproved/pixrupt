@@ -645,9 +645,15 @@ pub struct TapeUniforms {
     pub tear: f32,
     /// Luma noise amount.
     pub grain: f32,
-    /// Hash seed for the jitter and grain.
+    /// Hash seed for the jitter, grain and tracking-tear placement.
     pub seed: f32,
-    pub _pad: [f32; 2],
+    /// Tracking tears on top of the fixed head-switch band.
+    pub tears: f32,
+    /// Height scale for those tears.
+    pub tear_size: f32,
+    /// `1.0` spaces the tracking tears evenly instead of hashing positions.
+    pub even: f32,
+    pub _pad: [f32; 3],
 }
 
 impl Default for TapeUniforms {
@@ -659,7 +665,10 @@ impl Default for TapeUniforms {
             tear: 0.05,
             grain: 0.08,
             seed: 7.0,
-            _pad: [0.0; 2],
+            tears: 3.0,
+            tear_size: 1.0,
+            even: 0.0,
+            _pad: [0.0; 3],
         }
     }
 }
@@ -1382,6 +1391,9 @@ impl EffectKind {
             ParamSpec::slider("tear", "Tear drag", 3, -0.2, 0.2).scales(),
             ParamSpec::slider("grain", "Grain", 4, 0.0, 0.4).scales(),
             ParamSpec::seed("seed", "Seed", 5, 100.0),
+            ParamSpec::slider("tears", "Tracking tears", 6, 0.0, 8.0),
+            ParamSpec::slider("tear_size", "Tear height", 7, 0.1, 4.0),
+            ParamSpec::toggle("even", "Even spacing", 8),
         ];
         const GRAIN: &[ParamSpec] = &[
             ParamSpec::slider("amount", "Amount", 0, 0.0, 1.0).scales(),

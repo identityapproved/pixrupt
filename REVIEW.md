@@ -6,6 +6,16 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only ""- there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-30 -- t4p3: multiple tracking tears (branch `feat/effects-tape-tears`)
+
+Branched off `main`, so it does not depend on the pending `refactor/renderer-iterative-passes`; expect a `REVIEW.md` conflict in the top region when both merge (keep both sections). The fixed head-switch band stays fixed on purpose -- real heads always swap at the same point in the field -- so the new bands are tracking errors layered on top, with per-band position, height and signed drag, and overlapping bands simply summing their drags.
+
+- [ ] [`shaders/tape.wgsl`](shaders/tape.wgsl) -- `MAX_TEARS = 8`; bounded per-pixel loop over tracking tears hashed from `seed` (position, height, direction, magnitude), `even` branch replacing hashed positions with `(b + 0.5) / n`; header updated.
+- [ ] [`src/effects.rs`](src/effects.rs) -- `TapeUniforms` gains `tears` / `tear_size` / `even` (pad `[f32; 2]` -> `[f32; 3]`, 32 -> 48 bytes); `TAPE` spec table gains three entries; defaults `tears: 3.0`, `tear_size: 1.0`.
+- [ ] [`src/golden.rs`](src/golden.rs) -- new `tape_even_tears` case (8 tears, even spacing) covering the loop bound and the `even` branch.
+- [ ] [`tests/golden/tape.png`](tests/golden/tape.png) -- regenerated for the new default of 3 tears.
+- [ ] [`tests/golden/tape_even_tears.png`](tests/golden/tape_even_tears.png) -- new baseline.
+
 ## 2026-07-30 -- REVIEW.md entry style rule (branch `docs/meta-review-style`)
 
 Docs only. Entries had grown into multi-paragraph essays; the rule now caps the preamble at 2-3 sentences and pushes rationale to code comments and commit messages. This entry follows it.
