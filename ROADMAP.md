@@ -209,8 +209,10 @@ For effects that consume the entry's brush-painted R8 texture as data (like
 
 - Cut `<type>/<area>-<slug>` from latest `main`; never commit work to `main`
   directly (governance files excepted — see `CLAUDE.md`).
-- Append a dated section to the **top** of `REVIEW.md`: short prose paragraph
-  on the why/how, then one unchecked checkbox line per changed file.
+- Append a dated section to the **top** of `REVIEW.md`: a 2-3 sentence preamble
+  at most, then one unchecked checkbox line per changed file naming the symbols
+  that changed. Keep it short and technical — rationale goes in code comments
+  and the commit message, not here (see `CLAUDE.md`).
   **ascii punctuation only** in new entries (`--`, `<=`, `->`); the review
   editor mangles multi-byte characters. `REVIEW.md` is append-only history —
   never edit committed sections beyond the user checking boxes.
