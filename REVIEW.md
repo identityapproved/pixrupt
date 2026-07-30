@@ -6,6 +6,18 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only ""- there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-30 -- plan a fractal pack (branch `docs/meta-fractal-plan`)
+
+Plan-only, on user request for a big new feature: fractals made *from* the image. New **v0.12** phase.
+
+The framing that keeps this from being wallpaper generation is written down first, because it decides every effect in the pack: a fractal iteration gives each output pixel a *trajectory* through the complex plane, so use a point on that trajectory as a texture coordinate and sample the source there. The photo then gets smeared along the fractal's own self-similar structure instead of sitting beside a generated pattern; escape-time palette colouring is the fallback for non-escaping regions, not the main event.
+
+Five effects: **`m4ndl`** (one escape-time shader covering Mandelbrot / Julia / Burning Ship / Tricorn via a formula choice, with a trap choice selecting which orbit point becomes the sample coordinate -- nearest approach, last-before-escape, or smooth blend -- and drag moving the centre or Julia's `c`); **`kifs`** (fold UV space N times by translate/rotate/abs/scale -- cheapest of the pack, no escape test, and the most reliably good-looking on arbitrary photos); **`dr0st3`** (logarithmic-spiral recursion, the image inside itself, the most photo-friendly of the five); **`m3ngr`** (Cantor/Sierpinski recursive subdivision, either sampling at the deepest surviving level or punching the survivor set out of the image); **`n3wtn`** (Newton basins on `z^n - 1`, whose smooth interlocking petal boundaries look nothing like escape-time output, which is what earns it a place next to `m4ndl`). New `fractal` category.
+
+Three architecture notes recorded so they are decided before any shader gets written: iteration count is a per-pixel cost knob and must be both exposed *and* hard-clamped in-shader so no slider position can hang the GPU (that lesson is already paid for -- see v0.6.x); f32 caps usable zoom around 1e5 since WGSL has no f64 and perturbation-based deep zoom is its own project, so the slider should be clamped honestly rather than shipping mush at the far end; and the escape-time effects cost the same order as `pxlsrt`, so they want v0.6.x's cache-and-recompute-on-release to land first. Placed at v0.12 rather than earlier only because two effects want v0.8's colour param kind and blank-canvas source -- the pack needs no new architecture and the phase says so explicitly, so it can move up.
+
+- [x] [`ROADMAP.md`](ROADMAP.md) -- new v0.12 fractal pack phase (framing, five effects with uniforms, three architecture notes), dependency graph updated.
+
 ## 2026-07-30 -- split the sorts: m1cr0srt + a true pxlsrt (branch `feat/effects-true-pixel-sort`)
 
 Stacked on `perf/renderer-pixel-sort-rows`, which is still pending review -- merge that one first.
