@@ -615,6 +615,71 @@ like `brush.rs`.
   palette); **`v4por`** (cyberpunk / vaporwave — gradient map + chromatic
   aberration + scanlines). Shipped as `.pixrupt` presets.
 
+## v0.12 — Fractal pack (image-driven fractals)
+
+**Goal:** turn the source image into fractal structure, rather than generating
+fractals that merely sit next to it. Every effect here is a single fragment
+pass, so the pack needs **no new architecture** — it is placed late only
+because two of its effects want v0.8's colour param kind and blank-canvas
+source. It could move earlier if wanted; nothing after v0.8 blocks it.
+
+**The idea that makes these "from image" and not wallpaper:** a fractal
+iteration produces, for every output pixel, a *trajectory* through the complex
+plane. Use a point on that trajectory as a texture coordinate and sample the
+source there. The photo is then smeared along the fractal's own structure —
+self-similar, infinitely detailed, and unmistakably made of the original
+image. Escape-time colouring (iteration count -> palette) is the fallback for
+the parts of the plane that never escape, not the main event.
+
+- **Architecture notes (small, but decide them before writing shaders):**
+  - **Iteration count is a cost knob**, exactly like `m0blur`'s `samples` and
+    `pxlsrt`'s `max_run`: it is a per-pixel loop, so expose it as a parameter
+    and **hard-clamp it in the shader** so no slider position can hang the GPU.
+    That lesson is already paid for once — see v0.6.x.
+  - **f32 limits zoom to about 1e5** before the plane visibly quantizes into
+    blocks. WGSL has no f64, and perturbation-based deep zoom is a project of
+    its own. Clamp the zoom slider to the honest range and document why rather
+    than shipping mush at the far end.
+  - Escape-time effects at high iteration counts cost the same order as
+    `pxlsrt`, so they benefit directly from v0.6.x's cache-and-recompute-on-
+    release item. Land that first if it has not already happened.
+  - Masking, stacking, drag and `.pixrupt` all come for free. A new `fractal`
+    category joins `CATEGORIES`.
+- **Effects:**
+  - **`m4ndl`** (Escape-time, image-trapped) — one shader covering the escape-time
+    family through a `formula` choice: Mandelbrot, Julia, Burning Ship,
+    Tricorn. A `trap` choice picks which point of the orbit becomes the sample
+    coordinate: nearest approach to the origin (the classic orbit trap, gives
+    soft organic petals), the last point before escape (harder, more shattered),
+    or smooth-iteration blend. Drag moves the centre, or `c` in Julia mode —
+    which is the single most satisfying direct-manipulation in the whole app,
+    so it should be in from the start. Uniforms: formula, trap, centre x/y,
+    zoom, `c` real/imag, iterations, escape radius, sample scale.
+  - **`kifs`** (Kaleidoscopic IFS) — fold UV space N times: translate, rotate,
+    `abs()`, scale. Sampling the source through the folded coordinate turns any
+    photo into Koch-like or kaleidoscopic self-similar tiling; it is the
+    cheapest effect here (a handful of ops per iteration, no escape test) and
+    the most reliably good-looking on arbitrary input. Uniforms: iterations,
+    rotation per step, scale per step, fold offset x/y, mirror mode.
+  - **`dr0st3`** (Droste) — logarithmic-spiral self-similarity: the image
+    recurses into itself, the way a picture containing its own frame does. A
+    conformal `log`/`exp` map with periodicity set by the zoom ratio and a
+    twist for the spiral strands. The most photo-friendly effect of the pack —
+    it reads as a deliberate composition rather than a filter. Uniforms: inner
+    and outer radius, strands, twist, repeats, centre.
+  - **`m3ngr`** (Recursive subdivision) — Cantor / Sierpinski-family recursion
+    on UV: subdivide into an N x N grid, keep or drop cells by a pattern, recurse
+    into the survivors. Sample the source at the deepest surviving level, or use
+    the survivor set as an alpha punch-out over the image. Uniforms: levels,
+    subdivision (2/3/4), pattern (carpet / dust / triangle), mode (sample vs
+    punch), gap softness.
+  - **`n3wtn`** (Newton basins) — Newton's method on `z^n - 1` (degree as a
+    parameter): the basin a pixel converges to picks a hue rotation or palette
+    entry, while the converged point samples the image. Produces the smooth
+    interlocking petal boundaries that look nothing like escape-time fractals,
+    so it earns its place beside `m4ndl`. Uniforms: degree, iterations,
+    relaxation, basin colouring, sample scale.
+
 ## v1.0 — Polish + packaging
 
 **Goal:** the public 1.0 release.
@@ -658,6 +723,7 @@ v0.1 .. v0.3 (effect trait, channel/color, distortion)            SHIPPED
                ├── v0.7 (3D heightfield) [depth buffer + non-fullscreen vertex stage]
                ├── v0.8 (gradient / subpixel / edges / fill + print & texture pack)
                │         [colour param kind + blank-canvas source]
+               │         └── v0.12 (fractal pack) [no new architecture]
                └── v0.9 (text + collage + presets) [needs v0.7, v0.8]
                            └── v0.11 (aesthetic packs)
                                  └── v1.0 (polish + packaging)
