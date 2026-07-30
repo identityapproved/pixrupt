@@ -6,6 +6,19 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only ""- there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-30 -- iterative passes + m0sh, chnlsmr (branch `refactor/renderer-iterative-passes`)
+
+Hook and its two consumers in one branch, not two: `passes()` returning 1 everywhere would be untestable dead code. Every pre-existing baseline stayed byte-identical, which is the proof that `passes == 1` collapses to the old single-pass encoding.
+
+- [ ] [`src/renderer.rs`](src/renderer.rs) -- `MAX_PASSES = 16`; `StackTargets.tmp_bg` + `out_bg(i)`; `encode_stack` plain path now loops `inst.effect.passes()` times ping-ponging against `tmp`, alternation derived backwards from the required final target (`writes_tmp`) so the masked compose still finds its result in `tmp`.
+- [ ] [`src/effects.rs`](src/effects.rs) -- `Effect::passes()` (reads instance uniforms, not the kind, so it is a slider); `SmearUniforms` + `ChannelSmearUniforms` with `CanvasDrag` impls; `EffectKind::Smear`/`ChannelSmear` + all match arms; `ALL` 28 -> 30; `SMEAR`/`CHANNEL_SMEAR` spec tables; both added to `drag`/`draggable`.
+- [ ] [`shaders/smear.wgsl`](shaders/smear.wgsl) -- new: per-pass drag + `mix(here, dragged, decay)` with luma fade.
+- [ ] [`shaders/chnlsmear.wgsl`](shaders/chnlsmear.wgsl) -- new: same, per-channel distances scaled by `spread`.
+- [ ] [`src/golden.rs`](src/golden.rs) -- cases `smear_single_pass` (1 vs 6 passes differ by 163505 subpixels) and `smear_masked` (covers the `ends_in_tmp` alternation).
+- [ ] `tests/golden/smear*.png`, `tests/golden/channelsmear.png` -- four new baselines.
+- [ ] [`CLAUDE.md`](CLAUDE.md) -- effect count 27 -> 29, both smears listed.
+- [ ] [`ROADMAP.md`](ROADMAP.md) -- v0.6 branch-order note marked landed, `EffectKind::passes()` corrected to `Effect::passes()`.
+
 ## 2026-07-30 -- REVIEW.md entry style rule (branch `docs/meta-review-style`)
 
 Docs only. Entries had grown into multi-paragraph essays; the rule now caps the preamble at 2-3 sentences and pushes rationale to code comments and commit messages. This entry follows it.

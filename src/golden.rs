@@ -294,6 +294,25 @@ fn golden_images() {
             },
         ))],
     ));
+    // Iterative machinery: one pass must differ from the default six (the
+    // trail compounds), and a masked iterative entry exercises the alternation
+    // that has to land in `tmp` for the compose instead of in ping/pong.
+    cases.push((
+        "smear_single_pass".into(),
+        vec![EffectInstance::unmasked(Effect::Smear(
+            effects::SmearUniforms {
+                passes: 1.0,
+                ..Default::default()
+            },
+        ))],
+    ));
+    cases.push((
+        "smear_masked".into(),
+        vec![EffectInstance {
+            effect: Effect::Smear(Default::default()),
+            mask: Some(1),
+        }],
+    ));
     // Compute + mask: a compute entry must still compose through its mask
     // (dispatch -> copy into tmp -> mix), so the sort lands on one half only.
     cases.push((

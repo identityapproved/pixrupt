@@ -391,8 +391,10 @@ checkable claim.
   `feat/effects-pixel-sort` (`pxlsrt`, first compute effect) -> one branch per
   fragment effect below. `m0sh` / `chnlsmr` additionally want an effect to run
   its own pipeline N times; if so, land that as a small
-  `refactor/renderer-iterative-passes` branch (an `EffectKind::passes()` count
-  the stack loop honours) before the effects that need it.
+  `refactor/renderer-iterative-passes` branch (an `Effect::passes()` count the
+  stack loop honours) before the effects that need it. *Landed* alongside
+  `m0sh`/`chnlsmr`: the count reads from the instance uniforms so it is a
+  slider, clamped to `renderer::MAX_PASSES`.
 - **Effects:**
   - **`pxlsrt`** (Pixel Sort) (compute) — find runs of pixels above/below a
     brightness/saturation/hue threshold, sort each run by a chosen key.
