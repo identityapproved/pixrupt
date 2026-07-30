@@ -12,10 +12,10 @@ Kept on this branch rather than its own, since it continues the same perf thread
 
 On user report that `pxlsrt` slows/stalls the whole app on a low-power laptop: recorded as a **required v0.6.x phase that blocks v0.7**, not a v1.0 polish item. The measurement written down so nobody has to rediscover it: the shipped shader runs one invocation per pixel, each walking its whole run twice to find both ends and then re-reading every member to compute its rank -- about `3 * max_run` texture loads per pixel, on the order of 600M loads per frame at the default `max_run` of 96 on a 1080p image, redone on every repaint. The deeper problem is redundancy: every member of a run independently rediscovers the same bounds and re-ranks the same members, so each run is processed `run_len` times over.
 
-Four fixes recorded in payoff order: one invocation per *row* instead of per pixel (the algorithmic fix -- removes the redundancy, roughly two orders of magnitude less work, needs a storage-buffer or workgroup-memory working row and a 1-D dispatch); a key prepass into an `R32Float` texture so the hot loads read one scalar instead of re-deriving luma/saturation/hue; caching the compute output keyed on input + uniform hash and recomputing on the pointer-release signal the undo history already produces (general to every expensive effect, and the biggest win for interactive feel); and a bounded preview resolution, explicitly flagged as a reversal of the v0.3.x decision to drop it, with export staying native. Interim mitigations noted too (lower the default `max_run`, or scale the cap by resolution). The existing `pixelsort*.png` baselines make the rewrite provable, so the plan says to land the algorithm and the caching as separate branches with baselines unchanged.
+Four fixes recorded in payoff order: one invocation per _row_ instead of per pixel (the algorithmic fix -- removes the redundancy, roughly two orders of magnitude less work, needs a storage-buffer or workgroup-memory working row and a 1-D dispatch); a key prepass into an `R32Float` texture so the hot loads read one scalar instead of re-deriving luma/saturation/hue; caching the compute output keyed on input + uniform hash and recomputing on the pointer-release signal the undo history already produces (general to every expensive effect, and the biggest win for interactive feel); and a bounded preview resolution, explicitly flagged as a reversal of the v0.3.x decision to drop it, with export staying native. Interim mitigations noted too (lower the default `max_run`, or scale the cap by resolution). The existing `pixelsort*.png` baselines make the rewrite provable, so the plan says to land the algorithm and the caching as separate branches with baselines unchanged.
 
-- [ ] [`ROADMAP.md`](ROADMAP.md) -- new v0.6.x optimization phase (cause, four ranked fixes, interim mitigations, verification), `pxlsrt` bullet flagged, v1.0 perf-pass cross-reference, dependency graph updated.
-- [ ] [`CLAUDE.md`](CLAUDE.md) -- known-issue note under the status so a fresh session sees it immediately.
+- [x] [`ROADMAP.md`](ROADMAP.md) -- new v0.6.x optimization phase (cause, four ranked fixes, interim mitigations, verification), `pxlsrt` bullet flagged, v1.0 perf-pass cross-reference, dependency graph updated.
+- [x] [`CLAUDE.md`](CLAUDE.md) -- known-issue note under the status so a fresh session sees it immediately.
 
 ## 2026-07-28 -- m0blur cost knob (branch `feat/effects-grain-blur-moire`)
 
@@ -33,10 +33,10 @@ Third v0.6 branch: the three remaining single-pass analog effects, grouped like 
 
 - [x] [`shaders/grain.wgsl`](shaders/grain.wgsl) -- new shader: cell-quantized seeded hash noise, mono/per-channel, three blend modes.
 - [x] [`shaders/motionblur.wgsl`](shaders/motionblur.wgsl) -- new shader: 16-tap directional line blur, aspect-corrected, symmetric-to-trail weighting.
-- [ ] [`shaders/interference.wgsl`](shaders/interference.wgsl) -- new shader: centre-rotated cos\*cos grid modulating the source.
-- [ ] [`src/effects.rs`](src/effects.rs) -- `GrainUniforms` / `MotionBlurUniforms` / `InterferenceUniforms`, three `EffectKind` variants + all match arms, `ALL` 24 -> 27, spec tables `GRAIN` / `MOTION_BLUR` / `INTERFERENCE`, "analog" category extended.
-- [ ] `tests/golden/grain.png`, `tests/golden/motionblur.png`, `tests/golden/interference.png` -- new baselines (defaults on the fixture).
-- [ ] [`CLAUDE.md`](CLAUDE.md) -- effect count 23 -> 26, three effects added to the shipped list.
+- [x] [`shaders/interference.wgsl`](shaders/interference.wgsl) -- new shader: centre-rotated cos\*cos grid modulating the source.
+- [x] [`src/effects.rs`](src/effects.rs) -- `GrainUniforms` / `MotionBlurUniforms` / `InterferenceUniforms`, three `EffectKind` variants + all match arms, `ALL` 24 -> 27, spec tables `GRAIN` / `MOTION_BLUR` / `INTERFERENCE`, "analog" category extended.
+- [x] `tests/golden/grain.png`, `tests/golden/motionblur.png`, `tests/golden/interference.png` -- new baselines (defaults on the fixture).
+- [x] [`CLAUDE.md`](CLAUDE.md) -- effect count 23 -> 26, three effects added to the shipped list.
 
 ## 2026-07-28 -- analog tape effect (branch `feat/effects-analog-tape`)
 
