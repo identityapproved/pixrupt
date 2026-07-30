@@ -466,6 +466,17 @@ so the same run is processed `run_len` times over.
   is the evidence that argues for reconsidering it. If adopted, it must apply
   to the preview only, with export always at source resolution, and the
   goldens must keep testing the native path.
+- **Compute colour precision.** A compute entry's result goes through an 8-bit
+  *linear* hop (the `Rgba8Unorm` storage scratch, plus any 8-bit packing the
+  shader does), and 8-bit linear is coarse in the shadows where 8-bit sRGB is
+  fine. Measured: a compute effect that passes its input straight through still
+  differs from the source by up to 6/255 per channel, concentrated almost
+  entirely in the darkest fifth of the image (~4400 pixels of a 256x256 fixture
+  vs 11 in the brightest fifth). Fix: move `STORE_FORMAT` to `Rgba16Float`
+  (storage-capable in core WebGPU) and stop packing colour to 8 bits in
+  scratch - keeping scratch at 8 bytes per pixel by storing (source index,
+  key) and re-loading the texel at scatter time, rather than widening it.
+  Affects every compute effect, not just the sorts.
 - **Interim mitigations, cheap to land immediately:** lower the default
   `max_run` (each halving is a direct halving of cost), and/or scale the
   effective cap by image resolution so the per-frame budget stays roughly
