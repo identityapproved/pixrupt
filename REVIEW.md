@@ -16,7 +16,7 @@ Five effects: **`m4ndl`** (one escape-time shader covering Mandelbrot / Julia / 
 
 Three architecture notes recorded so they are decided before any shader gets written: iteration count is a per-pixel cost knob and must be both exposed *and* hard-clamped in-shader so no slider position can hang the GPU (that lesson is already paid for -- see v0.6.x); f32 caps usable zoom around 1e5 since WGSL has no f64 and perturbation-based deep zoom is its own project, so the slider should be clamped honestly rather than shipping mush at the far end; and the escape-time effects cost the same order as `pxlsrt`, so they want v0.6.x's cache-and-recompute-on-release to land first. Placed at v0.12 rather than earlier only because two effects want v0.8's colour param kind and blank-canvas source -- the pack needs no new architecture and the phase says so explicitly, so it can move up.
 
-- [ ] [`ROADMAP.md`](ROADMAP.md) -- new v0.12 fractal pack phase (framing, five effects with uniforms, three architecture notes), dependency graph updated.
+- [x] [`ROADMAP.md`](ROADMAP.md) -- new v0.12 fractal pack phase (framing, five effects with uniforms, three architecture notes), dependency graph updated.
 
 ## 2026-07-30 -- split the sorts: m1cr0srt + a true pxlsrt (branch `feat/effects-true-pixel-sort`)
 
