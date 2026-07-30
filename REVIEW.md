@@ -24,14 +24,14 @@ Three goldens for the new effect, including the decisive pair: `pixelsort_whole_
 
 **Compatibility:** the `pixelsort` slug now means the new effect, so a `.pixrupt` file saved during v0.6 testing will load `pxlsrt` with different-looking output. Acceptable only because v0.6 is untagged -- the "never reuse a kind slug" invariant applies from the tag onward.
 
-- [ ] [`shaders/microsort.wgsl`](shaders/microsort.wgsl) -- renamed from `pixelsort.wgsl`, header rewritten to describe the short-runs-only look; logic unchanged.
-- [ ] [`shaders/pixelsort.wgsl`](shaders/pixelsort.wgsl) -- new shader: unbounded runs, 256-bucket stable counting sort, scatter direct to the output, linear-key note.
-- [ ] [`src/effects.rs`](src/effects.rs) -- `PixelSortUniforms` -> `MicroSortUniforms` and `EffectKind`/`Effect::PixelSort` -> `MicroSort` throughout; new `PixelSortUniforms` (6 params, no `max_run`) + `EffectKind::PixelSort` and all match arms; `ALL` 27 -> 28; `MICRO_SORT` / `PIXEL_SORT` spec tables; both in `is_compute` and `PerLine`.
-- [ ] [`src/golden.rs`](src/golden.rs) -- cases renamed to `microsort_*`; new `microsort_whole_line`, `pixelsort_whole_line`, `pixelsort_vertical_hue`.
-- [ ] `tests/golden/microsort*.png` -- three renamed (content identical) plus the new whole-line case.
-- [ ] `tests/golden/pixelsort*.png` -- three new baselines (default, whole-line, vertical hue).
-- [ ] [`ROADMAP.md`](ROADMAP.md) -- new v0.6.x item for compute colour precision, with the measurement and a fix that avoids widening scratch.
-- [ ] [`CLAUDE.md`](CLAUDE.md) -- effect count 26 -> 27, both sorts in the list, note on why they were split.
+- [x] [`shaders/microsort.wgsl`](shaders/microsort.wgsl) -- renamed from `pixelsort.wgsl`, header rewritten to describe the short-runs-only look; logic unchanged.
+- [x] [`shaders/pixelsort.wgsl`](shaders/pixelsort.wgsl) -- new shader: unbounded runs, 256-bucket stable counting sort, scatter direct to the output, linear-key note.
+- [x] [`src/effects.rs`](src/effects.rs) -- `PixelSortUniforms` -> `MicroSortUniforms` and `EffectKind`/`Effect::PixelSort` -> `MicroSort` throughout; new `PixelSortUniforms` (6 params, no `max_run`) + `EffectKind::PixelSort` and all match arms; `ALL` 27 -> 28; `MICRO_SORT` / `PIXEL_SORT` spec tables; both in `is_compute` and `PerLine`.
+- [x] [`src/golden.rs`](src/golden.rs) -- cases renamed to `microsort_*`; new `microsort_whole_line`, `pixelsort_whole_line`, `pixelsort_vertical_hue`.
+- [x] `tests/golden/microsort*.png` -- three renamed (content identical) plus the new whole-line case.
+- [x] `tests/golden/pixelsort*.png` -- three new baselines (default, whole-line, vertical hue).
+- [x] [`ROADMAP.md`](ROADMAP.md) -- new v0.6.x item for compute colour precision, with the measurement and a fix that avoids widening scratch.
+- [x] [`CLAUDE.md`](CLAUDE.md) -- effect count 26 -> 27, both sorts in the list, note on why they were split.
 
 ## 2026-07-30 -- pxlsrt: sort per line, not per pixel (branch `perf/renderer-pixel-sort-rows`)
 
@@ -43,11 +43,11 @@ First fix of the v0.6.x optimization phase: the algorithmic one. `pxlsrt` now ru
 
 Renderer stays generic: the dispatch shape is new effect metadata (`ComputeDispatch::PerPixel` / `PerLine` in `effects.rs`), and `encode_stack` matches on that enum rather than on the kind, so the layering rule holds. The scratch buffer is allocated per image at 8 bytes per pixel and shared by all compute effects; if an image needs more than the device's `max_storage_buffer_binding_size`, the buffer is skipped and compute entries fall back to a passthrough copy so the rest of the chain still renders.
 
-- [ ] [`shaders/pixelsort.wgsl`](shaders/pixelsort.wgsl) -- rewritten: per-line invocation, scratch load pass, single run walk, stable insertion sort, write-back pass.
-- [ ] [`src/effects.rs`](src/effects.rs) -- new `ComputeDispatch` enum + `EffectKind::compute_dispatch()`.
-- [ ] [`src/renderer.rs`](src/renderer.rs) -- scratch storage buffer (binding 3, `COMPUTE_SCRATCH_STRIDE`) with a device-limit guard and passthrough fallback, `COMPUTE_LINE_GROUP`, dispatch shape selected from `ComputeDispatch`, `compute_bgs` now `Option`.
-- [ ] [`ROADMAP.md`](ROADMAP.md) -- v0.6.x first item marked DONE with the measured result and why it fell short of the estimate.
-- [ ] [`CLAUDE.md`](CLAUDE.md) -- known-issue note updated: this fix landed, remaining v0.6.x items still block v0.7.
+- [x] [`shaders/pixelsort.wgsl`](shaders/pixelsort.wgsl) -- rewritten: per-line invocation, scratch load pass, single run walk, stable insertion sort, write-back pass.
+- [x] [`src/effects.rs`](src/effects.rs) -- new `ComputeDispatch` enum + `EffectKind::compute_dispatch()`.
+- [x] [`src/renderer.rs`](src/renderer.rs) -- scratch storage buffer (binding 3, `COMPUTE_SCRATCH_STRIDE`) with a device-limit guard and passthrough fallback, `COMPUTE_LINE_GROUP`, dispatch shape selected from `ComputeDispatch`, `compute_bgs` now `Option`.
+- [x] [`ROADMAP.md`](ROADMAP.md) -- v0.6.x first item marked DONE with the measured result and why it fell short of the estimate.
+- [x] [`CLAUDE.md`](CLAUDE.md) -- known-issue note updated: this fix landed, remaining v0.6.x items still block v0.7.
 
 ## 2026-07-30 -- plan a required pxlsrt optimization phase (branch `feat/effects-grain-blur-moire`)
 
