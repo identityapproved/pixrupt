@@ -6,6 +6,13 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only ""- there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-30 -- REVIEW.md entry style rule (branch `docs/meta-review-style`)
+
+Docs only. Entries had grown into multi-paragraph essays; the rule now caps the preamble at 2-3 sentences and pushes rationale to code comments and commit messages. This entry follows it.
+
+- [ ] [`CLAUDE.md`](CLAUDE.md) -- new project rule under "Project rules": preamble limit, symbol-naming for per-file lines, rationale belongs in comments/commit messages, ascii-only (promoted from practice to rule).
+- [ ] [`ROADMAP.md`](ROADMAP.md) -- playbook "Workflow ritual" bullet updated to match, cross-referencing `CLAUDE.md`.
+
 ## 2026-07-30 -- plan a fractal pack (branch `docs/meta-fractal-plan`)
 
 Plan-only, on user request for a big new feature: fractals made *from* the image. New **v0.12** phase.

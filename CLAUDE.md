@@ -5,6 +5,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project rules
 
 - **Track every changed file in `REVIEW.md`.** Whenever you create, modify, or delete a file in this repo, append an entry to `REVIEW.md` at the repo root so the user can review all code changes in one place. Each entry is a markdown checkbox linking the file (`- [ ] [\`path\`](path) — what changed and why`), grouped under a dated task heading. Leave the box unchecked (`[ ]`); the user checks it off after reviewing. This is for human review — keep it accurate and current; do not skip files.
+- **Write `REVIEW.md` entries short and technical.** They are a code-review
+  aid, not a narrative. Concretely:
+  - Section preamble: **at most 2-3 sentences**, and only for what the per-file
+    lines cannot carry (a cross-file design decision, a deliberate deviation, a
+    measured result). If the file lines say it, do not repeat it. No essays, no
+    restating the task, no re-explaining the architecture.
+  - Per-file lines: name the **symbols** that changed -- types, fields,
+    functions, constants, match arms, spec tables, shader entry points -- plus
+    counts where they matter (`ALL` 27 -> 28). Prefer `added X, renamed Y -> Z`
+    over prose about intent.
+  - Rationale belongs in **code comments** (permanent, next to the code) and the
+    **commit message** (why this change), not here. Numbers worth keeping (a
+    benchmark, a tolerance) go in one clause, not a paragraph.
+  - **ASCII punctuation only** in new entries (`--`, `->`, `<=`): the review
+    editor mangles multi-byte characters and has corrupted the file before.
 - **`REVIEW.md` is an append-only developer journal.** Never edit or delete entries from a previous day, or any entry that has already been committed or pushed. Only append new dated sections at the top. The sole allowed change to existing entries is the user checking a box (`[ ]` → `[x]`). Today's still-uncommitted entries may be revised; once committed or pushed, they are frozen history.
 
 ## Branching & workflow
