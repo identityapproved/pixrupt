@@ -392,10 +392,11 @@ checkable claim.
   `refactor/renderer-iterative-passes` branch (an `EffectKind::passes()` count
   the stack loop honours) before the effects that need it.
 - **Effects:**
-  - **`pxlsrt`** (Pixel Sort) (compute, one invocation per row/column) — find runs of pixels
-    above/below a brightness/saturation/hue threshold, sort each run by a chosen
-    key. Threshold modes: by light, dark, bright-run, dark-run. Uniforms:
-    direction, key, threshold, min/max run length.
+  - **`pxlsrt`** (Pixel Sort) (compute) — find runs of pixels above/below a
+    brightness/saturation/hue threshold, sort each run by a chosen key.
+    Threshold modes: by light, dark, bright-run, dark-run. Uniforms:
+    direction, key, threshold, min/max run length. **Shipped with a known
+    performance problem — see v0.6.x below; it must be optimized before v0.7.**
   - **`t4p3`** (Analog Tape) — composite shader: chroma bleed (blur Cb/Cr
     horizontally), horizontal jitter, a head-switch tear band, fixed tape grain.
   - **`m0sh`** (Directional Smear) — iterative ping-pong; `current = mix(previous,
@@ -409,6 +410,62 @@ checkable claim.
     (overlay / soft-light / add), seed.
   - **`m0blur`** (Motion Blur) — directional N-sample line blur along an
     angle. Uniforms: angle, distance, optional asymmetric fade (trail).
+
+## v0.6.x — `pxlsrt` optimization — **REQUIRED, blocks v0.7**
+
+**Goal:** make pixel sort usable on modest hardware. As shipped it stalls the
+whole app on a low-power laptop (the dev machine, on software Vulkan), which
+makes the flagship v0.6 effect effectively unusable there. This is not a
+polish item to defer to the v1.0 performance pass.
+
+**Why it is slow.** The shipped shader runs one invocation per *pixel*, and
+each invocation walks its whole run twice (to find both ends) and then reads
+every run member again to compute its rank — roughly `3 * max_run` texture
+loads per pixel. At the default `max_run` of 96 on a 1080p image that is on
+the order of 600M texture loads per frame, re-done every frame the canvas
+repaints. The work is also almost entirely redundant: every member of a run
+independently rediscovers the same run bounds and re-ranks the same members,
+so the same run is processed `run_len` times over.
+
+**Fixes, in order of payoff:**
+
+- **One invocation per row (or column), not per pixel.** The algorithmic fix,
+  and the one that removes the redundancy: a per-row invocation walks the line
+  once, finds each run once, sorts it once, and writes the results. That is a
+  factor of `run_len` less work — around two orders of magnitude at default
+  settings. It needs somewhere to hold a working row: a storage buffer sized
+  `w * h` (8 bytes per pixel: packed colour + key) is the simple choice, or
+  workgroup shared memory for lines short enough to fit its 16 KB budget.
+  Dispatch becomes `lines / workgroup_size` instead of a 2-D tile grid.
+- **Precompute the sort key into its own texture.** A cheap fully-parallel
+  pass writes one scalar per pixel (`R32Float`), so the walk and the sort read
+  a single channel instead of re-deriving luma/saturation/hue from RGB on
+  every one of those loads. Cuts the per-load cost, and removes the hue
+  branch from the hot path.
+- **Cache the result and recompute on pointer release.** A compute entry's
+  output is a pure function of its input pixels and its uniform bytes, so
+  cache the produced texture and invalidate on a hash of those. The undo
+  history already has exactly the signal needed (`history_tick`'s
+  pointer-release coalescing), so dragging a slider would recompute once on
+  release instead of every frame. This is general — it helps every expensive
+  effect, not just this one — and is the single biggest win for *interactive*
+  feel as opposed to raw throughput.
+- **Bounded preview resolution.** Render the interactive preview at a capped
+  long edge and export at native resolution. This was deliberately dropped
+  when the external plan was merged (v0.3.x), on the grounds that the stack
+  should stay honest about what it renders; a stalling app on modest hardware
+  is the evidence that argues for reconsidering it. If adopted, it must apply
+  to the preview only, with export always at source resolution, and the
+  goldens must keep testing the native path.
+- **Interim mitigations, cheap to land immediately:** lower the default
+  `max_run` (each halving is a direct halving of cost), and/or scale the
+  effective cap by image resolution so the per-frame budget stays roughly
+  constant as images get bigger.
+
+**Verification:** the goldens pin correctness, so the optimization is provable
+— an invocation-per-row rewrite must reproduce `pixelsort*.png` within
+tolerance. Land the algorithmic fix and the caching as separate branches, each
+with the baselines unchanged.
 
 ## v0.7 — Pseudo-3D heightfield family
 
@@ -544,7 +601,8 @@ like `brush.rs`.
 
 - **Polish:** full effect set present and named; preset library (≥30); first-run
   help/tour; i18n scaffold (English + structure for translations); performance
-  pass (target 60 fps with ~5 stacked GPU effects on a 4K image, mid-range GPU).
+  pass (target 60 fps with ~5 stacked GPU effects on a 4K image, mid-range GPU)
+  — the per-effect cost work starts much earlier, in v0.6.x.
 - **Packaging:** Flatpak (Flathub); static x86_64 + aarch64 binaries (`cross`);
   AppImage fallback; Codeberg release artifacts + signed checksums; `man
   pixrupt` + `--help`.
@@ -575,6 +633,7 @@ v0.1 .. v0.3 (effect trait, channel/color, distortion)            SHIPPED
          └── v0.4 (PIPELINE + UNDO + PARAM SPECS + PROJECT FILE)  SHIPPED
                ├── v0.5 (brush mask + map effects)                SHIPPED
                │     └── v0.6 (pixel sort + analog pack)  ← next  [compute-pass support]
+               │           ├── v0.6.x (pxlsrt OPTIMIZATION)  ← required before v0.7
                │           └── v0.10 (byte corruption + ASCII) [CPU stage - codecs only]
                ├── v0.7 (3D heightfield) [depth buffer + non-fullscreen vertex stage]
                ├── v0.8 (gradient / subpixel / edges / fill + print & texture pack)
