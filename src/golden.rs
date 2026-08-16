@@ -339,6 +339,19 @@ fn golden_images() {
             },
         ))],
     ));
+    // Tape at the tear cap with even spacing: covers the `even` branch and
+    // the loop's upper bound in one case.
+    cases.push((
+        "tape_even_tears".into(),
+        vec![EffectInstance::unmasked(Effect::Tape(
+            effects::TapeUniforms {
+                tears: 8.0,
+                even: 1.0,
+                tear_size: 0.6,
+                ..Default::default()
+            },
+        ))],
+    ));
     // Iterative machinery: one pass must differ from the default six (the
     // trail compounds), and a masked iterative entry exercises the alternation
     // that has to land in `tmp` for the compose instead of in ping/pong.
