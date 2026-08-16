@@ -8,7 +8,7 @@ the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
 ## 2026-08-16 -- iterative RADV baselines (branch `refactor/renderer-iterative-passes`)
 
-- [ ] [`tests/golden/radv-1002-67df/smear.png`](tests/golden/radv-1002-67df/smear.png), [`channelsmear.png`](tests/golden/radv-1002-67df/channelsmear.png), [`smear_masked.png`](tests/golden/radv-1002-67df/smear_masked.png) -- RX 580 overrides for the iterative defaults and masked compose path; `smear_single_pass` stays within reference tolerance.
+- [x] [`tests/golden/radv-1002-67df/smear.png`](tests/golden/radv-1002-67df/smear.png), [`channelsmear.png`](tests/golden/radv-1002-67df/channelsmear.png), [`smear_masked.png`](tests/golden/radv-1002-67df/smear_masked.png) -- RX 580 overrides for the iterative defaults and masked compose path; `smear_single_pass` stays within reference tolerance.
 
 ## 2026-08-16 -- adapter-specific golden baselines (branch `fix/build-backend-goldens`)
 
