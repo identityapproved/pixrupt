@@ -6,6 +6,15 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only ""- there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-08-16 -- adapter-specific golden baselines (branch `fix/build-backend-goldens`)
+
+The lavapipe root set remains the reference. Hardware adapters use sparse overrides only for outputs beyond the existing tolerance; RX 580 RADV needs 13.
+
+- [x] [`src/golden.rs`](src/golden.rs) -- `gpu()` returns `AdapterInfo`; new `baseline_profile`, `reference_path`, `profile_path`, and `comparison_path`; update mode creates/removes sparse adapter overrides; failures report adapter/profile.
+- [x] [`tests/golden/radv-1002-67df/`](tests/golden/radv-1002-67df/) -- 13 RX 580 / RADV alternatives for derivative, compute-sort, multi-pass, and sampled-map output variance.
+- [x] [`ROADMAP.md`](ROADMAP.md) -- golden recipe and v0.3.x as-built notes describe reference fallback plus sparse adapter profiles.
+- [x] [`CLAUDE.md`](CLAUDE.md) -- safety-net status records active-adapter regeneration and hardware overrides.
+
 ## 2026-07-30 -- REVIEW.md entry style rule (branch `docs/meta-review-style`)
 
 Docs only. Entries had grown into multi-paragraph essays; the rule now caps the preamble at 2-3 sentences and pushes rationale to code comments and commit messages. This entry follows it.

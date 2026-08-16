@@ -7,15 +7,15 @@
 //! in `tests/golden/`. A refactor (like the v0.4 stack) that changes any
 //! effect's output turns the harness red instead of relying on eyeballs.
 //!
-//! `UPDATE_GOLDEN=1 cargo test golden` regenerates the baselines (and the
-//! fixture, if missing). A regen must be a deliberate, reviewed act — diff the
-//! PNGs before committing.
+//! `UPDATE_GOLDEN=1 cargo test golden` regenerates the active adapter's
+//! baselines (and the fixture, if missing). A regen must be a deliberate,
+//! reviewed act — diff the PNGs before committing.
 //!
 //! Lives in `src/` as a test-only module (not `tests/golden.rs`) because the
 //! crate is a binary without a lib target; a unit-test module reaches the
 //! renderer directly. GPU output is compared with a small per-channel
-//! tolerance, not byte-exact, so driver/backend float variance (lavapipe vs
-//! hardware Vulkan) doesn't flake.
+//! tolerance, not byte-exact. Stable differences beyond that tolerance use
+//! sparse adapter profiles under `tests/golden/<driver>-<vendor>-<device>/`.
 
 use std::path::{Path, PathBuf};
 
@@ -95,8 +95,8 @@ fn fixture_rgba(w: u32, h: u32) -> Vec<u8> {
     buf
 }
 
-/// Headless device: any available adapter (lavapipe on the dev laptop).
-fn gpu() -> (wgpu::Device, wgpu::Queue) {
+/// Headless device: any available adapter (lavapipe on the original dev laptop).
+fn gpu() -> (wgpu::Device, wgpu::Queue, wgpu::AdapterInfo) {
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::from_env_or_default());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::LowPower,
@@ -104,8 +104,52 @@ fn gpu() -> (wgpu::Device, wgpu::Queue) {
         compatible_surface: None,
     }))
     .expect("no wgpu adapter available (needs a Vulkan driver, e.g. lavapipe)");
-    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default(), None))
-        .expect("wgpu device request failed")
+    let info = adapter.get_info();
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default(), None))
+            .expect("wgpu device request failed");
+    (device, queue, info)
+}
+
+/// CPU adapters use the legacy reference set. Hardware adapters get sparse
+/// overrides keyed by driver and PCI id, because shader float/derivative
+/// results are stable per adapter but not necessarily portable across them.
+fn baseline_profile(info: &wgpu::AdapterInfo) -> Option<String> {
+    if info.device_type == wgpu::DeviceType::Cpu {
+        return None;
+    }
+    let driver: String = info
+        .driver
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let driver = driver.trim_matches('-');
+    let driver = if driver.is_empty() { "gpu" } else { driver };
+    Some(format!("{driver}-{:04x}-{:04x}", info.vendor, info.device))
+}
+
+fn reference_path(name: &str) -> PathBuf {
+    golden_dir().join(format!("{name}.png"))
+}
+
+fn profile_path(profile: &str, name: &str) -> PathBuf {
+    golden_dir().join(profile).join(format!("{name}.png"))
+}
+
+fn comparison_path(profile: Option<&str>, name: &str) -> PathBuf {
+    if let Some(profile) = profile {
+        let path = profile_path(profile, name);
+        if path.exists() {
+            return path;
+        }
+    }
+    reference_path(name)
 }
 
 fn save_png(path: &Path, rgba: &[u8], w: u32, h: u32) {
@@ -178,7 +222,8 @@ fn golden_images() {
         .to_rgba8();
     let (w, h) = img.dimensions();
 
-    let (device, queue) = gpu();
+    let (device, queue, adapter_info) = gpu();
+    let profile = baseline_profile(&adapter_info);
     let mut res = RenderResources::new(&device, SAVE_FORMAT);
     res.upload_texture(
         &device,
@@ -323,17 +368,37 @@ fn golden_images() {
         let rendered = res
             .render_to_rgba(&device, &queue, w, h, effects)
             .unwrap_or_else(|e| panic!("{name}: render failed: {e}"));
-        let path = golden_dir().join(format!("{name}.png"));
         if update {
-            save_png(&path, &rendered, w, h);
-        } else if let Some(fail) = compare(name, &rendered, &path, w, h) {
+            let reference = reference_path(name);
+            if let Some(profile) = profile.as_deref() {
+                let alternative = profile_path(profile, name);
+                if reference.exists() && compare(name, &rendered, &reference, w, h).is_none() {
+                    if alternative.exists() {
+                        std::fs::remove_file(&alternative).unwrap_or_else(|e| {
+                            panic!("removing stale {} failed: {e}", alternative.display())
+                        });
+                    }
+                } else {
+                    save_png(&alternative, &rendered, w, h);
+                }
+            } else {
+                save_png(&reference, &rendered, w, h);
+            }
+        } else if let Some(fail) = compare(
+            name,
+            &rendered,
+            &comparison_path(profile.as_deref(), name),
+            w,
+            h,
+        ) {
             failures.push(fail);
         }
     }
 
     assert!(
         failures.is_empty(),
-        "golden mismatches:\n{}",
+        "golden mismatches on {adapter_info:?} (profile {}):\n{}",
+        profile.as_deref().unwrap_or("reference"),
         failures.join("\n")
     );
 }
