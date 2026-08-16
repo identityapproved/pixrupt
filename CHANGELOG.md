@@ -2,6 +2,10 @@
 
 One line per tagged phase; see "Release discipline" in [ROADMAP.md](ROADMAP.md).
 
+## 0.6.0 - 2026-08-16
+
+GPU compute and iterative-pass support; true and micro pixel sorting, analog tape, directional/channel smear, grain, motion blur, and moire; sparse adapter-specific golden baselines.
+
 ## 0.5.0 - 2026-07-26
 
 Brush-mask system: per-entry R8 masks painted by mouse (generic compose pass, every effect maskable), CPU brush with hardness/flow/erase, map effects consuming paint as a warp height field; new effects `bl00mbrn`, `sl1c3rpt`, `w4rpm4p`.

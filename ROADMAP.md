@@ -60,14 +60,15 @@ Minimal ceremony, applied from v0.4 onward:
 
 ## Current state (done)
 
-Everything through **v0.5.0** is shipped and tagged: image I/O with in-app
+Everything through **v0.6.0** is shipped and tagged: image I/O with in-app
 dialogs, the multi-effect stack pipeline (ping-pong intermediates,
 dynamic-offset uniforms), declarative param specs driving a generated UI +
 randomize + `.pixrupt` serialization, snapshot undo/redo, the golden-image
 regression harness, the brush-mask system (generic compose pass + CPU brush +
-map effects), and 21 effects across four categories. `CLAUDE.md` carries the
-detailed per-phase status; `CHANGELOG.md` the tag history. The next phase is
-**v0.6** (compute-pass support + pixel sort / analog pack).
+map effects), compute and iterative passes, and 29 effects across five
+categories. `CLAUDE.md` carries the detailed per-phase status; `CHANGELOG.md`
+the tag history. The next required work is **v0.6.x** (pixel-sort performance
+and compute colour precision), which blocks v0.7.
 
 ## Implementation playbook
 
@@ -349,7 +350,7 @@ checkable claim.
   (`EffectKind::uses_map()`), displacing UVs along the paint's gradient.
   Brush engine is CPU-side (`src/brush.rs`), masks capped at 1024 long edge.
 
-## v0.6 — Pixel sort + analog pack (compute-pass support)
+## v0.6 — Pixel sort + analog pack (compute-pass support) — **SHIPPED**
 
 **Goal:** the most-requested glitch-art effect plus the analog-tape family.
 
