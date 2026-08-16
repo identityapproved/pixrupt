@@ -3,10 +3,9 @@
 GPU-accelerated glitch art studio for Linux — Rust, egui + wgpu.
 
 pixrupt loads an image, renders it live on a wgpu canvas, and lets you corrupt
-it with GPU effects in real time, then export the result. Pick an effect from
-the dropdown, tune it with sliders (and drag directly on the image for the
-offset-based ones), then save to PNG, JPEG, BMP, or GIF at the source
-resolution.
+it through a reorderable GPU effect stack, then export the result. Build a
+stack from 29 effects, tune each entry live, paint per-effect masks, and save
+the image at source resolution or preserve the recipe as a `.pixrupt` project.
 
 > **Source:** the canonical repository is on
 > [Codeberg](https://codeberg.org/identityapproved/pixrupt). The
@@ -16,16 +15,18 @@ resolution.
 
 ## Features
 
-- Live GPU preview — each effect is a WGSL shader, updated every frame.
-- **Effect picker** — channel/color effects, one shader + uniform struct each:
-  chromatic aberration, channel shift, invert, grayscale, hue rotate,
-  saturation, brightness, contrast.
-- **Direct manipulation** — drag on the image to move the split (chromatic /
-  channel shift); sliders stay in sync.
-- **Cyclic mode** (toggle, offset effects) — wrap the split around the image
-  edges instead of clamping; the drag becomes effectively infinite.
+- Live GPU preview with a reorderable, enable/disable effect stack.
+- 29 effects across channel/split, color/tone, distortion, analog, and
+  halftone/dither categories, including compute pixel sort and iterative smear.
+- Generated parameter controls, per-entry randomize, a global multiplier, and
+  direct canvas manipulation for drag-aware effects.
+- Per-entry brush masks with radius, hardness, flow, erase, fill, and clear;
+  painted map effects consume the same mask texture as effect data.
+- Snapshot undo/redo for stack structure and coalesced parameter drags.
+- Versioned `.pixrupt` project files storing the source reference and complete
+  effect stack.
 - In-app file browser (load) and save dialog (no native portal dependency).
-- Export to **PNG / JPEG / BMP / GIF** at the original resolution; default name
+- Export to PNG, JPEG, BMP, or GIF at the original resolution; default name
   `pixrupt_<timestamp>.<source-ext>`, saved next to the source by default.
 
 ## Build & run
@@ -38,19 +39,23 @@ Development:
 
 ```bash
 cargo build          # debug build
+cargo test           # unit, shader-validation, UI, and golden-image tests
 cargo clippy         # lint
 cargo fmt            # format (cargo +nightly fmt for comment wrapping)
 ```
 
 ## Usage
 
-- **Load image…** — pick a file in the in-app browser.
-- **Effect** dropdown — choose the active effect; its controls appear below.
-- Tune with the sliders, or drag on the image for offset-based effects.
-  **Reset** restores that effect's defaults.
-- **Cycle edges (wrap)** (offset effects) — toggle wrap-around vs clamped edges.
-- **Save image…** — choose a folder and name; the extension selects the output
-  format.
+- Use the folder button to load an image or `.pixrupt` project.
+- Expand a category in the left picker and check effects to add them to the
+  stack. Unchecking removes that effect.
+- Use the right stack panel to enable, reorder, remove, randomize, and choose
+  the canvas target; adjust the generated controls below each entry.
+- Drag the canvas for drag-aware effects, click it to randomize the selected
+  entry, or enable brush mode to paint that entry's mask.
+- Undo with Ctrl+Z; redo with Ctrl+Shift+Z or Ctrl+Y.
+- Use the save button and choose an image extension for a rendered export, or
+  use `.pixrupt` to save the editable project.
 
 ## Requirements
 
@@ -75,10 +80,9 @@ lavapipe) is the supported path.
 
 ## Roadmap
 
-- More effects (pixel sort, displacement, datamosh-style glitches), each as a
-  WGSL file + uniform struct + a `CanvasDrag` impl.
-- Effect selection (dropdown) and, later, effect chaining.
-- Presets.
+v0.6 is complete. The required next work is pixel-sort performance and compute
+colour precision before the v0.7 heightfield/3D phase. See
+[`ROADMAP.md`](ROADMAP.md) for the phased plan through v1.0 and beyond.
 
 ## Contributing
 
