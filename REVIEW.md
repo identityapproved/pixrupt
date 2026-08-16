@@ -10,11 +10,11 @@ the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
 Compute and iterative passes complete the pixel-sort/analog phase. Status now points to the required v0.6.x optimization work before v0.7.
 
-- [ ] [`Cargo.toml`](Cargo.toml), [`Cargo.lock`](Cargo.lock) -- package version 0.5.0 -> 0.6.0.
-- [ ] [`CHANGELOG.md`](CHANGELOG.md) -- 0.6.0 line for compute/iterative support, eight effects, and adapter-specific goldens.
-- [ ] [`CLAUDE.md`](CLAUDE.md) -- v0.6 marked complete; Next -> required v0.6.x work; v0.6.y remains nonblocking.
-- [ ] [`ROADMAP.md`](ROADMAP.md) -- current state 0.5.0/21 -> 0.6.0/29; v0.6 marked SHIPPED; next blocker set to v0.6.x.
-- [ ] [`README.md`](README.md) -- features and usage updated for the stack, masks, undo/redo, projects, compute/iterative effects, and current roadmap.
+- [x] [`Cargo.toml`](Cargo.toml), [`Cargo.lock`](Cargo.lock) -- package version 0.5.0 -> 0.6.0.
+- [x] [`CHANGELOG.md`](CHANGELOG.md) -- 0.6.0 line for compute/iterative support, eight effects, and adapter-specific goldens.
+- [x] [`CLAUDE.md`](CLAUDE.md) -- v0.6 marked complete; Next -> required v0.6.x work; v0.6.y remains nonblocking.
+- [x] [`ROADMAP.md`](ROADMAP.md) -- current state 0.5.0/21 -> 0.6.0/29; v0.6 marked SHIPPED; next blocker set to v0.6.x.
+- [x] [`README.md`](README.md) -- features and usage updated for the stack, masks, undo/redo, projects, compute/iterative effects, and current roadmap.
 
 ## 2026-08-16 -- tape RADV baselines (branch `feat/effects-tape-tears`)
 
