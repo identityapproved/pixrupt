@@ -489,6 +489,43 @@ so the same run is processed `run_len` times over.
 tolerance. Land the algorithmic fix and the caching as separate branches, each
 with the baselines unchanged.
 
+## v0.6.y — `t4p3` tear shape — open, not blocking
+
+**User feedback (2026-07-30, deferred to the next machine):** the *number* and
+placement of tracking tears is right, but the tear itself does not look right.
+Reworking the band's shape is open work; it does not block v0.7.
+
+**What is there now** (`shaders/tape.wgsl`): each tear is a horizontal band of
+hashed position and height, applying a horizontal `shift` that ramps linearly
+from full magnitude at the band's top edge to zero at its bottom
+(`1.0 - db / height`). Constant across the band's width, no vertical
+displacement, both band edges perfectly horizontal.
+
+**Why that reads wrong, and what to try** — each is independent, so land them
+one at a time and judge each on its own:
+
+- **Envelope.** A real tracking error snaps in and recovers slowly. Replace the
+  linear ramp with an asymmetric envelope (near-instant attack over the first
+  line or two, exponential decay over the rest).
+- **Torn edges.** The band's top and bottom are currently exact scanlines. A
+  tear starts and ends part-way along a line, so the boundary should be a
+  jagged/diagonal edge — jitter the per-line shift onset with a hash of `y`, or
+  displace the band's boundary by a low-frequency noise of `x`.
+- **Vertical pull.** Only `x` moves today. A mistracked head also pulls content
+  from a neighbouring field, so the band should sample a `y` offset as well —
+  which is what makes a tear look like torn *tape* rather than a smeared row.
+- **Dropout at the leading edge.** Signal is lost where the tear begins:
+  a bright, desaturated, noise-filled streak on the first line or two, before
+  the shifted content resumes.
+- **Non-uniform magnitude within a band.** `shift` is one value per line; a
+  slow horizontal wobble across the band's width would stop it reading as a
+  rigid rectangle sliding sideways.
+
+The head-switch band (`tear_pos`) stays fixed and stays a separate artifact —
+see the shader header. Any rework here applies to the tracking tears only.
+Goldens `tape.png` and `tape_even_tears.png` will need regenerating; check them
+visually, since the whole point of the change is that the old look was wrong.
+
 ## v0.7 — Pseudo-3D heightfield family
 
 **Goal:** the visually distinctive 3D effects.
@@ -721,6 +758,7 @@ v0.1 .. v0.3 (effect trait, channel/color, distortion)            SHIPPED
                ├── v0.5 (brush mask + map effects)                SHIPPED
                │     └── v0.6 (pixel sort + analog pack)  ← next  [compute-pass support]
                │           ├── v0.6.x (pxlsrt OPTIMIZATION)  ← required before v0.7
+               │           ├── v0.6.y (t4p3 tear shape)  ← open, not blocking
                │           └── v0.10 (byte corruption + ASCII) [CPU stage - codecs only]
                ├── v0.7 (3D heightfield) [depth buffer + non-fullscreen vertex stage]
                ├── v0.8 (gradient / subpixel / edges / fill + print & texture pack)

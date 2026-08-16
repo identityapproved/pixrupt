@@ -6,15 +6,21 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only ""- there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-07-30 -- note the t4p3 tear-shape complaint (branch `feat/effects-tape-tears`)
+
+Plan-only, on the same branch as the tears work so the note travels with it across the machine move. Records that the tear count/placement is accepted but the band's shape is not.
+
+- [ ] [`ROADMAP.md`](ROADMAP.md) -- new **v0.6.y** section (open, not blocking) describing the current band model (`1.0 - db / height` linear ramp, horizontal-only, straight edges) and five independent candidate fixes: asymmetric envelope, torn edges, vertical pull, leading-edge dropout, within-band magnitude wobble; dependency graph gains a `v0.6.y` line.
+
 ## 2026-07-30 -- t4p3: multiple tracking tears (branch `feat/effects-tape-tears`)
 
 Branched off `main`, so it does not depend on the pending `refactor/renderer-iterative-passes`; expect a `REVIEW.md` conflict in the top region when both merge (keep both sections). The fixed head-switch band stays fixed on purpose -- real heads always swap at the same point in the field -- so the new bands are tracking errors layered on top, with per-band position, height and signed drag, and overlapping bands simply summing their drags.
 
-- [ ] [`shaders/tape.wgsl`](shaders/tape.wgsl) -- `MAX_TEARS = 8`; bounded per-pixel loop over tracking tears hashed from `seed` (position, height, direction, magnitude), `even` branch replacing hashed positions with `(b + 0.5) / n`; header updated.
-- [ ] [`src/effects.rs`](src/effects.rs) -- `TapeUniforms` gains `tears` / `tear_size` / `even` (pad `[f32; 2]` -> `[f32; 3]`, 32 -> 48 bytes); `TAPE` spec table gains three entries; defaults `tears: 3.0`, `tear_size: 1.0`.
-- [ ] [`src/golden.rs`](src/golden.rs) -- new `tape_even_tears` case (8 tears, even spacing) covering the loop bound and the `even` branch.
-- [ ] [`tests/golden/tape.png`](tests/golden/tape.png) -- regenerated for the new default of 3 tears.
-- [ ] [`tests/golden/tape_even_tears.png`](tests/golden/tape_even_tears.png) -- new baseline.
+- [x] [`shaders/tape.wgsl`](shaders/tape.wgsl) -- `MAX_TEARS = 8`; bounded per-pixel loop over tracking tears hashed from `seed` (position, height, direction, magnitude), `even` branch replacing hashed positions with `(b + 0.5) / n`; header updated.
+- [x] [`src/effects.rs`](src/effects.rs) -- `TapeUniforms` gains `tears` / `tear_size` / `even` (pad `[f32; 2]` -> `[f32; 3]`, 32 -> 48 bytes); `TAPE` spec table gains three entries; defaults `tears: 3.0`, `tear_size: 1.0`.
+- [x] [`src/golden.rs`](src/golden.rs) -- new `tape_even_tears` case (8 tears, even spacing) covering the loop bound and the `even` branch.
+- [x] [`tests/golden/tape.png`](tests/golden/tape.png) -- regenerated for the new default of 3 tears.
+- [x] [`tests/golden/tape_even_tears.png`](tests/golden/tape_even_tears.png) -- new baseline.
 
 ## 2026-07-30 -- REVIEW.md entry style rule (branch `docs/meta-review-style`)
 
@@ -25,13 +31,13 @@ Docs only. Entries had grown into multi-paragraph essays; the rule now caps the 
 
 ## 2026-07-30 -- plan a fractal pack (branch `docs/meta-fractal-plan`)
 
-Plan-only, on user request for a big new feature: fractals made *from* the image. New **v0.12** phase.
+Plan-only, on user request for a big new feature: fractals made _from_ the image. New **v0.12** phase.
 
-The framing that keeps this from being wallpaper generation is written down first, because it decides every effect in the pack: a fractal iteration gives each output pixel a *trajectory* through the complex plane, so use a point on that trajectory as a texture coordinate and sample the source there. The photo then gets smeared along the fractal's own self-similar structure instead of sitting beside a generated pattern; escape-time palette colouring is the fallback for non-escaping regions, not the main event.
+The framing that keeps this from being wallpaper generation is written down first, because it decides every effect in the pack: a fractal iteration gives each output pixel a _trajectory_ through the complex plane, so use a point on that trajectory as a texture coordinate and sample the source there. The photo then gets smeared along the fractal's own self-similar structure instead of sitting beside a generated pattern; escape-time palette colouring is the fallback for non-escaping regions, not the main event.
 
 Five effects: **`m4ndl`** (one escape-time shader covering Mandelbrot / Julia / Burning Ship / Tricorn via a formula choice, with a trap choice selecting which orbit point becomes the sample coordinate -- nearest approach, last-before-escape, or smooth blend -- and drag moving the centre or Julia's `c`); **`kifs`** (fold UV space N times by translate/rotate/abs/scale -- cheapest of the pack, no escape test, and the most reliably good-looking on arbitrary photos); **`dr0st3`** (logarithmic-spiral recursion, the image inside itself, the most photo-friendly of the five); **`m3ngr`** (Cantor/Sierpinski recursive subdivision, either sampling at the deepest surviving level or punching the survivor set out of the image); **`n3wtn`** (Newton basins on `z^n - 1`, whose smooth interlocking petal boundaries look nothing like escape-time output, which is what earns it a place next to `m4ndl`). New `fractal` category.
 
-Three architecture notes recorded so they are decided before any shader gets written: iteration count is a per-pixel cost knob and must be both exposed *and* hard-clamped in-shader so no slider position can hang the GPU (that lesson is already paid for -- see v0.6.x); f32 caps usable zoom around 1e5 since WGSL has no f64 and perturbation-based deep zoom is its own project, so the slider should be clamped honestly rather than shipping mush at the far end; and the escape-time effects cost the same order as `pxlsrt`, so they want v0.6.x's cache-and-recompute-on-release to land first. Placed at v0.12 rather than earlier only because two effects want v0.8's colour param kind and blank-canvas source -- the pack needs no new architecture and the phase says so explicitly, so it can move up.
+Three architecture notes recorded so they are decided before any shader gets written: iteration count is a per-pixel cost knob and must be both exposed _and_ hard-clamped in-shader so no slider position can hang the GPU (that lesson is already paid for -- see v0.6.x); f32 caps usable zoom around 1e5 since WGSL has no f64 and perturbation-based deep zoom is its own project, so the slider should be clamped honestly rather than shipping mush at the far end; and the escape-time effects cost the same order as `pxlsrt`, so they want v0.6.x's cache-and-recompute-on-release to land first. Placed at v0.12 rather than earlier only because two effects want v0.8's colour param kind and blank-canvas source -- the pack needs no new architecture and the phase says so explicitly, so it can move up.
 
 - [x] [`ROADMAP.md`](ROADMAP.md) -- new v0.12 fractal pack phase (framing, five effects with uniforms, three architecture notes), dependency graph updated.
 
@@ -39,17 +45,17 @@ Three architecture notes recorded so they are decided before any shader gets wri
 
 Stacked on `perf/renderer-pixel-sort-rows`, which is still pending review -- merge that one first.
 
-On user report that `pxlsrt` looked like grain/speckle rather than pixel sorting. **This was a design bug in the original effect, not in the per-line rewrite** (the goldens passing unchanged proves the rewrite preserved behaviour): `max_run` was introduced as a cost bound with *skip* semantics -- `n <= cap` -- so runs longer than 96 were passed through untouched while `min_run` of 4 let tiny noisy runs sort. That is exactly inverted. Long runs are what produce pixel sorting's smooth banded smears, and they were the ones being discarded; only the short noisy ones were scrambled, which is why it read as speckle. It was only visible now because the 3.7x speedup finally made the output watchable.
+On user report that `pxlsrt` looked like grain/speckle rather than pixel sorting. **This was a design bug in the original effect, not in the per-line rewrite** (the goldens passing unchanged proves the rewrite preserved behaviour): `max_run` was introduced as a cost bound with _skip_ semantics -- `n <= cap` -- so runs longer than 96 were passed through untouched while `min_run` of 4 let tiny noisy runs sort. That is exactly inverted. Long runs are what produce pixel sorting's smooth banded smears, and they were the ones being discarded; only the short noisy ones were scrambled, which is why it read as speckle. It was only visible now because the 3.7x speedup finally made the output watchable.
 
 Per the user's request the old look is kept as its own effect rather than deleted. **`pxlsrt` -> `m1cr0srt`** (micro sort), shader renamed to `microsort.wgsl`, behaviour and all three baselines unchanged (the golden renames are pure content-identical renames). Its header now describes the speckle look honestly instead of claiming to be pixel sort.
 
-New **`pxlsrt`** sorts runs of *any* length -- no `max_run` at all, because unbounded runs are the effect. That is affordable thanks to a **256-bucket counting sort** instead of a comparison sort: O(n) per run rather than O(n^2), so a run spanning the whole line costs the same per pixel as a short one. Measured at 1920x1080: whole-line sorting is 261ms/frame, i.e. **the same as m1cr0srt's 260ms while sorting 1920-pixel runs instead of <=96-pixel ones**; the default (thresholded) is 292ms, slightly more because every run pays a 256-bucket prefix sum. Keys are 0..1 and derive from 8-bit colour, so 256 buckets is effectively exact, and within-bucket order is preserved, keeping the sort stable. The scatter writes straight to the output texture, so no second scratch region is needed.
+New **`pxlsrt`** sorts runs of _any_ length -- no `max_run` at all, because unbounded runs are the effect. That is affordable thanks to a **256-bucket counting sort** instead of a comparison sort: O(n) per run rather than O(n^2), so a run spanning the whole line costs the same per pixel as a short one. Measured at 1920x1080: whole-line sorting is 261ms/frame, i.e. **the same as m1cr0srt's 260ms while sorting 1920-pixel runs instead of <=96-pixel ones**; the default (thresholded) is 292ms, slightly more because every run pays a 256-bucket prefix sum. Keys are 0..1 and derive from 8-bit colour, so 256 buckets is effectively exact, and within-bucket order is preserved, keeping the sort stable. The scatter writes straight to the output texture, so no second scratch region is needed.
 
 Default threshold is 0.25, not 0.55: keys are computed on **linear** (sRGB-decoded) values, so 0.55 catches only highlights and the effect would look like almost nothing happened -- 0.25 linear is about 0.54 as displayed and puts midtones in a run. Documented in both the shader and the uniform, since it is a genuine trap.
 
 Three goldens for the new effect, including the decisive pair: `pixelsort_whole_line` (threshold 0 -> one full-width run per line -> end-to-end smears, 142731 subpixels changed) and `microsort_whole_line` (same params -> skipped as over-long). Also `pixelsort_vertical_hue`, which covers the column path, the branchiest key, and the mirrored bucket index at once.
 
-**Also found, not fixed here:** a compute effect that passes its input straight through still differs from the source by up to 6/255 per channel, concentrated in the shadows (~4400 pixels of the fixture's darkest fifth vs 11 of the brightest). That is the 8-bit *linear* store hop, and it affects every compute effect. Recorded as a v0.6.x item with a fix that keeps scratch at 8 bytes per pixel.
+**Also found, not fixed here:** a compute effect that passes its input straight through still differs from the source by up to 6/255 per channel, concentrated in the shadows (~4400 pixels of the fixture's darkest fifth vs 11 of the brightest). That is the 8-bit _linear_ store hop, and it affects every compute effect. Recorded as a v0.6.x item with a fix that keeps scratch at 8 bytes per pixel.
 
 **Compatibility:** the `pixelsort` slug now means the new effect, so a `.pixrupt` file saved during v0.6 testing will load `pxlsrt` with different-looking output. Acceptable only because v0.6 is untagged -- the "never reuse a kind slug" invariant applies from the tag onward.
 
@@ -66,7 +72,7 @@ Three goldens for the new effect, including the decisive pair: `pixelsort_whole_
 
 First fix of the v0.6.x optimization phase: the algorithmic one. `pxlsrt` now runs **one compute invocation per line** (row, or column when the axis is vertical) instead of one per pixel. Each invocation copies its line once into its own slice of a new scratch buffer as `vec2<u32>` (packed colour + bitcast key), finds runs in a single left-to-right walk, insertion-sorts each qualifying run in place, then writes the slice back. Every pixel is now read once and written once, and each run is walked and sorted once instead of `run_len` times over.
 
-**Measured 950ms -> 260ms per frame at 1920x1080 on lavapipe (3.7x)**, via a throwaway probe at realistic resolution (the 256x256 golden fixture badly understates it); the probe was removed before committing. That is well short of the ~100x the plan predicted, and the reason is worth recording: the run *walking* was the redundant part and is gone, but the sort itself remains and is now the dominant cost, while per-line work is far narrower in parallelism (1080 invocations instead of 2M) -- which costs little on software Vulkan but would cost more on a wide GPU.
+**Measured 950ms -> 260ms per frame at 1920x1080 on lavapipe (3.7x)**, via a throwaway probe at realistic resolution (the 256x256 golden fixture badly understates it); the probe was removed before committing. That is well short of the ~100x the plan predicted, and the reason is worth recording: the run _walking_ was the redundant part and is gone, but the sort itself remains and is now the dominant cost, while per-line work is far narrower in parallelism (1080 invocations instead of 2M) -- which costs little on software Vulkan but would cost more on a wide GPU.
 
 **Correctness is proven, not assumed:** the per-pixel version ranked each member by (key, index), i.e. a stable ascending sort, and a stable insertion sort produces the same permutation -- so all three `pixelsort*.png` baselines passed **unchanged**, with no regeneration. That was the whole point of having them.
 
