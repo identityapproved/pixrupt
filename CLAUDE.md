@@ -48,7 +48,7 @@ Effects shipped so far (29): channel/split `chrmabrr8` (chromatic), `chnl$hft` (
 
 The post-milestone phased plan (v0.2 → v1.0 and beyond) lives in [`ROADMAP.md`](ROADMAP.md). `PLAN.md` remains the detailed spec for the v0.1 milestone.
 
-The v0.3.x safety net is **complete**: golden-image regression harness (`src/golden.rs`, test-only module; fixture + 20 baselines under `tests/`; `UPDATE_GOLDEN=1 cargo test golden` regenerates) and `rust-toolchain.toml` pin (1.96.0).
+The v0.3.x safety net is **complete**: golden-image regression harness (`src/golden.rs`, test-only module; lavapipe references plus sparse hardware overrides under `tests/golden/`; `UPDATE_GOLDEN=1 cargo test golden` regenerates the active adapter profile) and `rust-toolchain.toml` pin (1.96.0).
 
 The v0.4 keystone is **complete** (tagged `v0.4.0`): declarative param specs (`effects::ParamSpec` — generated right panel, randomize, multiplier gating, serialization schema), stack renderer (ping-pong intermediates + dynamic-offset uniforms, `renderer::MAX_STACK`), multi-effect stack UI (checkbox picker appends/removes; right panel reorder/enable/remove/target), snapshot undo/redo (structural edits = own steps, param drags coalesce per pointer-release; Ctrl+Z / Ctrl+Shift+Z), and `.pixrupt` project files (`src/project.rs`, versioned JSON via spec keys; load/save dispatch on the extension in the existing dialogs). Release discipline is live: tag per phase + one-line `CHANGELOG.md` entry.
 
