@@ -155,10 +155,13 @@ merge) and adjust:
     and `Effect::draggable()` if a canvas drag should manipulate it.
   - The `#[cfg(test)] mod tests` **must stay the last item in the file**
     (clippy `items_after_test_module`).
-- Golden baseline: `UPDATE_GOLDEN=1 cargo test golden` writes
-  `tests/golden/<slug>.png`. **Every pre-existing baseline must come out
-  byte-identical** — `git status tests/` showing only the new file is the
-  proof the change touched nothing else. Commit the new PNG.
+- Golden baseline: `UPDATE_GOLDEN=1 cargo test golden` writes the active
+  adapter's baseline. CPU/lavapipe uses `tests/golden/<slug>.png`; hardware
+  adapters write sparse overrides under
+  `tests/golden/<driver>-<vendor>-<device>/` only when they exceed the
+  reference tolerance. **Every pre-existing baseline for that adapter must
+  come out byte-identical** -- `git status tests/` showing only the new file is
+  the proof the change touched nothing else. Commit the new PNG.
 - `CLAUDE.md`: bump the effect count and extend the shipped list.
 - Verify: `cargo test` (the `specs_match_uniform_layouts` test catches
   spec/struct drift), `cargo clippy`, `cargo fmt`.
@@ -289,10 +292,13 @@ checkable claim.
     256-byte row-padding handling) → compare against
     `tests/golden/<effect>.png`.
   - GPU output is compared with a small per-channel epsilon (driver/backend
-    variance), not byte-exact.
-  - `UPDATE_GOLDEN=1 cargo test` regenerates baselines; a regen must be a
-    deliberate, reviewed act.
-  - Runs on lavapipe (the dev laptop's software Vulkan), so CI-friendly.
+    variance), not byte-exact. Larger stable differences use sparse adapter
+    profiles keyed by driver and PCI id, falling back to the lavapipe reference
+    for images without an override.
+  - `UPDATE_GOLDEN=1 cargo test` regenerates the active adapter's baselines; a
+    regen must be a deliberate, reviewed act.
+  - The reference set runs on lavapipe (the original dev laptop's software
+    Vulkan); hardware profiles keep the same checks usable on other machines.
 
 ## v0.4 — Effect-chain pipeline + undo/redo — **SHIPPED** (keystone)
 
@@ -391,8 +397,10 @@ checkable claim.
   `feat/effects-pixel-sort` (`pxlsrt`, first compute effect) -> one branch per
   fragment effect below. `m0sh` / `chnlsmr` additionally want an effect to run
   its own pipeline N times; if so, land that as a small
-  `refactor/renderer-iterative-passes` branch (an `EffectKind::passes()` count
-  the stack loop honours) before the effects that need it.
+  `refactor/renderer-iterative-passes` branch (an `Effect::passes()` count the
+  stack loop honours) before the effects that need it. *Landed* alongside
+  `m0sh`/`chnlsmr`: the count reads from the instance uniforms so it is a
+  slider, clamped to `renderer::MAX_PASSES`.
 - **Effects:**
   - **`pxlsrt`** (Pixel Sort) (compute) — find runs of pixels above/below a
     brightness/saturation/hue threshold, sort each run by a chosen key.
