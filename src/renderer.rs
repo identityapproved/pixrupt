@@ -66,6 +66,11 @@ const UNIFORM_BUFFER_SIZE: u64 = 64;
 /// truncated defensively.
 pub const MAX_STACK: usize = 16;
 
+/// Hard ceiling on the passes one entry may request via [`Effect::passes`].
+/// A slider must never be able to queue unbounded GPU work — same lesson as
+/// `pxlsrt`'s run cap.
+pub const MAX_PASSES: u32 = 16;
+
 /// Tile edge for [`ComputeDispatch::PerPixel`]; must match
 /// `@workgroup_size(N, N, 1)` in those shaders.
 const COMPUTE_WORKGROUP: u32 = 8;
@@ -99,8 +104,12 @@ struct StackTargets {
     ping_bg: wgpu::BindGroup,
     pong_bg: wgpu::BindGroup,
     /// Scratch target for a masked entry's effect pass; the compose pass
-    /// then blends it back over the entry's input into the real output.
+    /// then blends it back over the entry's input into the real output. Also
+    /// the second buffer an iterative entry ping-pongs against.
     tmp_view: wgpu::TextureView,
+    /// Samples `tmp_view` — needed when an iterative pass reads what the
+    /// previous pass wrote there.
+    tmp_bg: wgpu::BindGroup,
     /// Scratch target a compute entry writes through a storage binding, plus
     /// the bind group that samples it back for the copy into ping/pong.
     /// Linear (not sRGB) because storage textures cannot be sRGB — see
@@ -134,6 +143,17 @@ impl StackTargets {
             &self.ping_view
         } else {
             &self.pong_view
+        }
+    }
+
+    /// Bind group sampling pass `i`'s own output — the mirror of
+    /// [`out_view`](StackTargets::out_view), for iterative entries that read
+    /// back what they just wrote.
+    fn out_bg(&self, i: usize) -> &wgpu::BindGroup {
+        if i.is_multiple_of(2) {
+            &self.ping_bg
+        } else {
+            &self.pong_bg
         }
     }
 
@@ -871,35 +891,47 @@ impl RenderResources {
                 }
                 continue;
             }
-            match compose_bg {
-                Some(compose_bg) => {
-                    Self::encode_pass(
-                        encoder,
-                        "pixrupt.stack_effect_pass",
-                        &targets.tmp_view,
-                        &pipeline.offscreen,
-                        targets.input_bg(input),
-                        &[offset],
-                    );
-                    Self::encode_pass(
-                        encoder,
-                        "pixrupt.stack_compose_pass",
-                        targets.out_view(i),
-                        &self.compose_pipeline,
-                        compose_bg,
-                        &[],
-                    );
-                }
-                None => {
-                    Self::encode_pass(
-                        encoder,
-                        "pixrupt.stack_pass",
-                        targets.out_view(i),
-                        &pipeline.offscreen,
-                        targets.input_bg(input),
-                        &[offset],
-                    );
-                }
+            // Iterative entries run their own pipeline N times, each pass
+            // reading what the last one wrote, by ping-ponging against `tmp`.
+            // The alternation is arranged backwards from the required final
+            // destination — `tmp` when a mask compose follows, otherwise the
+            // entry's ping/pong output — so the rest of the chain never learns
+            // that more than one pass happened. `passes == 1` collapses to
+            // exactly the single-pass encoding this replaced.
+            let passes = inst.effect.passes().clamp(1, MAX_PASSES);
+            let ends_in_tmp = compose_bg.is_some();
+            let writes_tmp = |k: u32| (passes - 1 - k).is_multiple_of(2) == ends_in_tmp;
+            for k in 0..passes {
+                let target = if writes_tmp(k) {
+                    &targets.tmp_view
+                } else {
+                    targets.out_view(i)
+                };
+                let source = if k == 0 {
+                    targets.input_bg(input)
+                } else if writes_tmp(k - 1) {
+                    &targets.tmp_bg
+                } else {
+                    targets.out_bg(i)
+                };
+                Self::encode_pass(
+                    encoder,
+                    "pixrupt.stack_pass",
+                    target,
+                    &pipeline.offscreen,
+                    source,
+                    &[offset],
+                );
+            }
+            if let Some(compose_bg) = compose_bg {
+                Self::encode_pass(
+                    encoder,
+                    "pixrupt.stack_compose_pass",
+                    targets.out_view(i),
+                    &self.compose_pipeline,
+                    compose_bg,
+                    &[],
+                );
             }
         }
     }
@@ -1156,6 +1188,7 @@ impl RenderResources {
             ping_bg: self.make_bind_group(device, &ping_view),
             pong_bg: self.make_bind_group(device, &pong_view),
             store_bg: self.make_bind_group(device, &store_view),
+            tmp_bg: self.make_bind_group(device, &tmp_view),
             compute_bgs,
             source_view,
             ping_view,

@@ -631,6 +631,88 @@ impl Default for PixelSortUniforms {
     }
 }
 
+/// `m0sh` — directional smear. 32 bytes (two vec4). Iterative: see
+/// [`Effect::passes`].
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct SmearUniforms {
+    /// Smear direction in radians.
+    pub angle: f32,
+    /// Displacement per pass, in UV.
+    pub step: f32,
+    /// How much of each pass is the dragged copy.
+    pub decay: f32,
+    /// Desaturation applied to the dragged copy.
+    pub gray: f32,
+    /// Iteration count, read by the renderer (clamped to `MAX_PASSES`).
+    pub passes: f32,
+    pub _pad: [f32; 3],
+}
+
+impl Default for SmearUniforms {
+    fn default() -> Self {
+        Self {
+            angle: 0.0,
+            step: 0.006,
+            decay: 0.6,
+            gray: 0.2,
+            passes: 6.0,
+            _pad: [0.0; 3],
+        }
+    }
+}
+
+impl CanvasDrag for SmearUniforms {
+    /// Dragging sets the smear direction from the drag vector, and its length
+    /// from how far the pointer moved — so the trail follows the gesture.
+    fn drag(&mut self, du: f32, dv: f32) {
+        if du.abs() + dv.abs() > 1e-6 {
+            self.angle = dv.atan2(du);
+            self.step = (self.step + (du * du + dv * dv).sqrt() * 0.1).clamp(0.0, 0.05);
+        }
+    }
+}
+
+/// `chnlsmr` — per-channel directional smear. 32 bytes (two vec4). Iterative.
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct ChannelSmearUniforms {
+    /// Smear direction in radians.
+    pub angle: f32,
+    /// Base displacement per pass (red travels this far), in UV.
+    pub step: f32,
+    /// How much of each pass is the dragged copy.
+    pub decay: f32,
+    /// How far green and blue fall behind red.
+    pub spread: f32,
+    /// Iteration count, read by the renderer (clamped to `MAX_PASSES`).
+    pub passes: f32,
+    pub _pad: [f32; 3],
+}
+
+impl Default for ChannelSmearUniforms {
+    fn default() -> Self {
+        Self {
+            angle: 0.0,
+            step: 0.006,
+            decay: 0.6,
+            spread: 0.5,
+            passes: 6.0,
+            _pad: [0.0; 3],
+        }
+    }
+}
+
+impl CanvasDrag for ChannelSmearUniforms {
+    /// Same gesture as [`SmearUniforms`]: direction and length from the drag.
+    fn drag(&mut self, du: f32, dv: f32) {
+        if du.abs() + dv.abs() > 1e-6 {
+            self.angle = dv.atan2(du);
+            self.step = (self.step + (du * du + dv * dv).sqrt() * 0.1).clamp(0.0, 0.05);
+        }
+    }
+}
+
 /// `t4p3` — analog tape. 32 bytes (two vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
@@ -982,6 +1064,8 @@ pub enum EffectKind {
     MicroSort,
     PixelSort,
     Tape,
+    Smear,
+    ChannelSmear,
     Grain,
     MotionBlur,
     Interference,
@@ -1028,6 +1112,8 @@ impl EffectKind {
             "analog",
             &[
                 EffectKind::Tape,
+                EffectKind::Smear,
+                EffectKind::ChannelSmear,
                 EffectKind::Grain,
                 EffectKind::MotionBlur,
                 EffectKind::Interference,
@@ -1046,7 +1132,7 @@ impl EffectKind {
 
     /// All effects, in dropdown order. `None` (passthrough) leads — it is the
     /// startup default and the "no effect" choice.
-    pub const ALL: [EffectKind; 28] = [
+    pub const ALL: [EffectKind; 30] = [
         EffectKind::None,
         EffectKind::Chromatic,
         EffectKind::ChannelShift,
@@ -1072,6 +1158,8 @@ impl EffectKind {
         EffectKind::MicroSort,
         EffectKind::PixelSort,
         EffectKind::Tape,
+        EffectKind::Smear,
+        EffectKind::ChannelSmear,
         EffectKind::Grain,
         EffectKind::MotionBlur,
         EffectKind::Interference,
@@ -1105,6 +1193,8 @@ impl EffectKind {
             EffectKind::MicroSort => "m1cr0srt",
             EffectKind::PixelSort => "pxlsrt",
             EffectKind::Tape => "t4p3",
+            EffectKind::Smear => "m0sh",
+            EffectKind::ChannelSmear => "chnlsmr",
             EffectKind::Grain => "gr41n",
             EffectKind::MotionBlur => "m0blur",
             EffectKind::Interference => "1ntrf3rns",
@@ -1139,6 +1229,8 @@ impl EffectKind {
             EffectKind::MicroSort => "micro sort",
             EffectKind::PixelSort => "pixel sort",
             EffectKind::Tape => "analog tape",
+            EffectKind::Smear => "directional smear",
+            EffectKind::ChannelSmear => "channel smear",
             EffectKind::Grain => "grain",
             EffectKind::MotionBlur => "motion blur",
             EffectKind::Interference => "moire",
@@ -1173,6 +1265,8 @@ impl EffectKind {
             EffectKind::MicroSort => include_str!("../shaders/microsort.wgsl"),
             EffectKind::PixelSort => include_str!("../shaders/pixelsort.wgsl"),
             EffectKind::Tape => include_str!("../shaders/tape.wgsl"),
+            EffectKind::Smear => include_str!("../shaders/smear.wgsl"),
+            EffectKind::ChannelSmear => include_str!("../shaders/chnlsmear.wgsl"),
             EffectKind::Grain => include_str!("../shaders/grain.wgsl"),
             EffectKind::MotionBlur => include_str!("../shaders/motionblur.wgsl"),
             EffectKind::Interference => include_str!("../shaders/interference.wgsl"),
@@ -1246,6 +1340,8 @@ impl EffectKind {
             EffectKind::MicroSort => Effect::MicroSort(Default::default()),
             EffectKind::PixelSort => Effect::PixelSort(Default::default()),
             EffectKind::Tape => Effect::Tape(Default::default()),
+            EffectKind::Smear => Effect::Smear(Default::default()),
+            EffectKind::ChannelSmear => Effect::ChannelSmear(Default::default()),
             EffectKind::Grain => Effect::Grain(Default::default()),
             EffectKind::MotionBlur => Effect::MotionBlur(Default::default()),
             EffectKind::Interference => Effect::Interference(Default::default()),
@@ -1383,6 +1479,20 @@ impl EffectKind {
             ParamSpec::slider("grain", "Grain", 4, 0.0, 0.4).scales(),
             ParamSpec::seed("seed", "Seed", 5, 100.0),
         ];
+        const SMEAR: &[ParamSpec] = &[
+            ParamSpec::slider("angle", "Angle (rad)", 0, 0.0, TAU),
+            ParamSpec::slider("step", "Step", 1, 0.0, 0.05).scales(),
+            ParamSpec::slider("decay", "Decay", 2, 0.0, 1.0),
+            ParamSpec::slider("gray", "Fade to gray", 3, 0.0, 1.0),
+            ParamSpec::slider("passes", "Passes", 4, 1.0, 16.0),
+        ];
+        const CHANNEL_SMEAR: &[ParamSpec] = &[
+            ParamSpec::slider("angle", "Angle (rad)", 0, 0.0, TAU),
+            ParamSpec::slider("step", "Step", 1, 0.0, 0.05).scales(),
+            ParamSpec::slider("decay", "Decay", 2, 0.0, 1.0),
+            ParamSpec::slider("spread", "Channel spread", 3, 0.0, 1.0),
+            ParamSpec::slider("passes", "Passes", 4, 1.0, 16.0),
+        ];
         const GRAIN: &[ParamSpec] = &[
             ParamSpec::slider("amount", "Amount", 0, 0.0, 1.0).scales(),
             ParamSpec::slider("size", "Size", 1, 1.0, 16.0),
@@ -1427,6 +1537,8 @@ impl EffectKind {
             EffectKind::MicroSort => MICRO_SORT,
             EffectKind::PixelSort => PIXEL_SORT,
             EffectKind::Tape => TAPE,
+            EffectKind::Smear => SMEAR,
+            EffectKind::ChannelSmear => CHANNEL_SMEAR,
             EffectKind::Grain => GRAIN,
             EffectKind::MotionBlur => MOTION_BLUR,
             EffectKind::Interference => INTERFERENCE,
@@ -1489,6 +1601,8 @@ pub enum Effect {
     MicroSort(MicroSortUniforms),
     PixelSort(PixelSortUniforms),
     Tape(TapeUniforms),
+    Smear(SmearUniforms),
+    ChannelSmear(ChannelSmearUniforms),
     Grain(GrainUniforms),
     MotionBlur(MotionBlurUniforms),
     Interference(InterferenceUniforms),
@@ -1530,6 +1644,8 @@ impl Effect {
             Effect::MicroSort(_) => EffectKind::MicroSort,
             Effect::PixelSort(_) => EffectKind::PixelSort,
             Effect::Tape(_) => EffectKind::Tape,
+            Effect::Smear(_) => EffectKind::Smear,
+            Effect::ChannelSmear(_) => EffectKind::ChannelSmear,
             Effect::Grain(_) => EffectKind::Grain,
             Effect::MotionBlur(_) => EffectKind::MotionBlur,
             Effect::Interference(_) => EffectKind::Interference,
@@ -1565,6 +1681,8 @@ impl Effect {
             Effect::MicroSort(u) => bytemuck::bytes_of(u),
             Effect::PixelSort(u) => bytemuck::bytes_of(u),
             Effect::Tape(u) => bytemuck::bytes_of(u),
+            Effect::Smear(u) => bytemuck::bytes_of(u),
+            Effect::ChannelSmear(u) => bytemuck::bytes_of(u),
             Effect::Grain(u) => bytemuck::bytes_of(u),
             Effect::MotionBlur(u) => bytemuck::bytes_of(u),
             Effect::Interference(u) => bytemuck::bytes_of(u),
@@ -1600,6 +1718,8 @@ impl Effect {
             Effect::MicroSort(u) => bytemuck::bytes_of_mut(u),
             Effect::PixelSort(u) => bytemuck::bytes_of_mut(u),
             Effect::Tape(u) => bytemuck::bytes_of_mut(u),
+            Effect::Smear(u) => bytemuck::bytes_of_mut(u),
+            Effect::ChannelSmear(u) => bytemuck::bytes_of_mut(u),
             Effect::Grain(u) => bytemuck::bytes_of_mut(u),
             Effect::MotionBlur(u) => bytemuck::bytes_of_mut(u),
             Effect::Interference(u) => bytemuck::bytes_of_mut(u),
@@ -1672,6 +1792,22 @@ impl Effect {
         }
     }
 
+    /// How many times the stack should run this effect's pipeline, each pass
+    /// reading the previous pass's output. Read from the instance (not the
+    /// kind) so it can be a slider: iteration count is a cost knob, and the
+    /// renderer clamps it to [`renderer::MAX_PASSES`](crate::renderer::MAX_PASSES).
+    /// Effects that are a single pass — nearly all of them — return 1.
+    ///
+    /// Only honoured on the plain fragment path; map and compute entries are
+    /// always single-pass.
+    pub fn passes(&self) -> u32 {
+        match self {
+            Effect::Smear(u) => u.passes as u32,
+            Effect::ChannelSmear(u) => u.passes as u32,
+            _ => 1,
+        }
+    }
+
     /// Forward a canvas drag to the active effect. Effects that don't support
     /// direct manipulation ignore it.
     pub fn drag(&mut self, du: f32, dv: f32) {
@@ -1681,6 +1817,8 @@ impl Effect {
             Effect::Mirror(u) => u.drag(du, dv),
             Effect::Warp(u) => u.drag(du, dv),
             Effect::SliceRepeat(u) => u.drag(du, dv),
+            Effect::Smear(u) => u.drag(du, dv),
+            Effect::ChannelSmear(u) => u.drag(du, dv),
             _ => {}
         }
     }
@@ -1695,6 +1833,8 @@ impl Effect {
                 | Effect::Mirror(_)
                 | Effect::Warp(_)
                 | Effect::SliceRepeat(_)
+                | Effect::Smear(_)
+                | Effect::ChannelSmear(_)
         )
     }
 
