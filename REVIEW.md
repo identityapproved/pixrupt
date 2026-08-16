@@ -8,7 +8,7 @@ the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
 ## 2026-08-16 -- tape RADV baselines (branch `feat/effects-tape-tears`)
 
-- [ ] [`tests/golden/radv-1002-67df/tape.png`](tests/golden/radv-1002-67df/tape.png), [`tape_even_tears.png`](tests/golden/radv-1002-67df/tape_even_tears.png) -- RX 580 overrides for the three-tear default and capped/even test case.
+- [x] [`tests/golden/radv-1002-67df/tape.png`](tests/golden/radv-1002-67df/tape.png), [`tape_even_tears.png`](tests/golden/radv-1002-67df/tape_even_tears.png) -- RX 580 overrides for the three-tear default and capped/even test case.
 
 ## 2026-08-16 -- iterative RADV baselines (branch `refactor/renderer-iterative-passes`)
 
