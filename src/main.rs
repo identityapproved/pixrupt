@@ -1041,6 +1041,10 @@ impl eframe::App for Pixrupt {
                     effects: self.active_stack(),
                     upload: self.pending_upload.take(),
                     mask_uploads: self.drain_mask_uploads(),
+                    // Same pointer-up signal `history_tick` coalesces undo
+                    // steps with: a gesture is one edit, so a compute entry
+                    // recomputes once at its end rather than every frame.
+                    settled: !ctx.input(|i| i.pointer.any_down()),
                 },
             ));
         });

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
 use eframe::egui;
 use eframe::egui_wgpu;
@@ -113,13 +115,20 @@ struct StackTargets {
     /// Scratch target a compute entry writes through a storage binding, plus
     /// the bind group that samples it back for the copy into ping/pong.
     /// Linear (not sRGB) because storage textures cannot be sRGB — see
-    /// `upload_texture`.
+    /// `upload_texture`. Shared by every uncached compute entry, so it holds
+    /// only the most recent dispatch's result. The texture itself stays alive
+    /// through this bind group and `compute_bgs`.
     store_bg: wgpu::BindGroup,
     /// Compute bind groups (uniform + input + storage output + scratch), one
     /// per possible entry input, indexed by [`StageInput`] as usize. `None`
     /// when the image is too large for the device's storage-buffer limit, in
     /// which case compute entries fall back to a passthrough copy.
     compute_bgs: Option<[wgpu::BindGroup; 3]>,
+    /// The per-pixel working buffer every compute shader binds at 3. Kept
+    /// here (not just alive inside the bind groups) so per-entry cache bind
+    /// groups can be built against it after the fact. `None` mirrors
+    /// `compute_bgs`.
+    scratch: Option<wgpu::Buffer>,
     width: u32,
     height: u32,
 }
@@ -195,6 +204,37 @@ struct MaskRes {
     /// Map-effect bind groups (the mask bound as a warp map into the effect
     /// pass itself). Same indexing and lifecycle as `compose_bgs`.
     map_bgs: Option<[wgpu::BindGroup; 3]>,
+    /// Bumped on every upload, so the compute cache can tell one brush stroke
+    /// from the next without hashing the pixels.
+    generation: u64,
+}
+
+/// One compute entry's cached output, keyed by everything that produced it.
+///
+/// A compute entry is a pure function of its input pixels and its uniform
+/// bytes, so its result stays valid until one of those changes. Each cached
+/// entry owns the storage texture its dispatch writes — rather than sharing
+/// [`StackTargets::store_view`] — so a second compute entry later in the stack
+/// cannot clobber it, and a cache hit costs nothing beyond the copy pass that
+/// was always there.
+struct ComputeCache {
+    /// Samples this entry's storage texture for the copy pass that lands the
+    /// result in ping/pong. Together with `compute_bgs` it is what keeps that
+    /// texture alive.
+    sample_bg: wgpu::BindGroup,
+    /// Uniform + input + this entry's storage output + scratch, one per
+    /// [`StageInput`] as usize.
+    compute_bgs: [wgpu::BindGroup; 3],
+    /// Hash of the inputs that produced the texture's current contents. `None`
+    /// until the first dispatch has actually run, which is what forces that
+    /// first dispatch even mid-drag.
+    key: Option<u64>,
+    /// Whether this frame must re-dispatch, decided by [`plan_compute`] and
+    /// read back by [`encode_stack`].
+    ///
+    /// [`plan_compute`]: RenderResources::plan_compute
+    /// [`encode_stack`]: RenderResources::encode_stack
+    dispatch: bool,
 }
 
 /// GPU resources built once and stashed in egui's callback type-map.
@@ -237,6 +277,11 @@ pub struct RenderResources {
     targets: Option<StackTargets>,
     /// Painted masks by stack-entry id, uploaded from the brush painter.
     masks: HashMap<u64, MaskRes>,
+    /// Cached compute results by stack index. Populated on demand for compute
+    /// entries only, and dropped wholesale whenever the targets rebuild.
+    compute_cache: HashMap<usize, ComputeCache>,
+    /// Monotonic counter stamped into every [`MaskRes`] on upload.
+    mask_generation: u64,
 }
 
 /// Texture format used for the intermediates and offscreen export rendering.
@@ -554,6 +599,8 @@ impl RenderResources {
             uniform_stride,
             targets: None,
             masks: HashMap::new(),
+            compute_cache: HashMap::new(),
+            mask_generation: 0,
         }
     }
 
@@ -637,12 +684,14 @@ impl RenderResources {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let compose_bgs = self.make_compose_bgs(device, &view);
         let map_bgs = self.make_map_bgs(device, &view);
+        self.mask_generation += 1;
         self.masks.insert(
             up.id,
             MaskRes {
                 view,
                 compose_bgs,
                 map_bgs,
+                generation: self.mask_generation,
             },
         );
     }
@@ -689,6 +738,153 @@ impl RenderResources {
             make(StageInput::Ping),
             make(StageInput::Pong),
         ])
+    }
+
+    /// One compute bind group: the entry's uniform slice, the texture it
+    /// reads, the storage texture it writes, and the shared per-pixel scratch.
+    fn make_compute_bg(
+        &self,
+        device: &wgpu::Device,
+        input_view: &wgpu::TextureView,
+        out_view: &wgpu::TextureView,
+        scratch: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("pixrupt.compute_bind_group"),
+            layout: &self.compute_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &self.uniform_buffer,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(UNIFORM_BUFFER_SIZE),
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(input_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(out_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: scratch.as_entire_binding(),
+                },
+            ],
+        })
+    }
+
+    /// Allocate a cache slot: its own storage texture (same format and usage
+    /// as the shared store) plus the bind groups that write and read it.
+    /// `None` when there are no targets or no scratch buffer — the cases where
+    /// compute entries already fall back to a passthrough copy.
+    fn new_compute_cache(&self, device: &wgpu::Device) -> Option<ComputeCache> {
+        let targets = self.targets.as_ref()?;
+        let scratch = targets.scratch.as_ref()?;
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pixrupt.compute_cache"),
+            size: wgpu::Extent3d {
+                width: targets.width,
+                height: targets.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: STORE_FORMAT,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        Some(ComputeCache {
+            sample_bg: self.make_bind_group(device, &view),
+            compute_bgs: [
+                self.make_compute_bg(device, &targets.source_view, &view, scratch),
+                self.make_compute_bg(device, &targets.ping_view, &view, scratch),
+                self.make_compute_bg(device, &targets.pong_view, &view, scratch),
+            ],
+            key: None,
+            dispatch: true,
+        })
+    }
+
+    /// Decide, for every compute entry in `instances`, whether this frame has
+    /// to re-dispatch it — and drop cache slots the stack no longer uses.
+    ///
+    /// The key is a chain hash: entry `i`'s value folds in every upstream
+    /// entry's kind, uniform bytes and mask, so it changes exactly when the
+    /// pixels feeding entry `i` change. The source image is not hashed because
+    /// it does not need to be — the whole cache lives and dies with
+    /// [`StackTargets`], which is rebuilt on every upload.
+    ///
+    /// `settled` is the pointer-up signal (the same one that closes the undo
+    /// coalescing window). While the pointer is held, a stale-but-present
+    /// cache is shown as-is rather than recomputed, so dragging a slider over
+    /// an expensive compute effect costs one recompute on release instead of
+    /// one per frame. A slot that has never been written ignores `settled`:
+    /// there is nothing to show yet.
+    fn plan_compute(&mut self, device: &wgpu::Device, instances: &[EffectInstance], settled: bool) {
+        self.compute_cache.retain(|i, _| {
+            instances
+                .get(*i)
+                .is_some_and(|inst| inst.effect.kind().is_compute())
+        });
+        if self.targets.is_none() {
+            return;
+        }
+        let mut chain: u64 = 0;
+        for (i, inst) in instances.iter().enumerate().take(MAX_STACK) {
+            let kind = inst.effect.kind();
+            let mask = inst
+                .mask
+                .map(|id| (id, self.masks.get(&id).map_or(0, |m| m.generation)));
+
+            let mut h = DefaultHasher::new();
+            chain.hash(&mut h);
+            kind.hash(&mut h);
+            inst.effect.uniform_bytes().hash(&mut h);
+            inst.effect.passes().hash(&mut h);
+            // A map effect consumes the painted texture inside its own pass,
+            // so the mask belongs to this entry's own output. A masked
+            // ordinary entry composes afterwards, so its mask changes what the
+            // *next* entry sees but not what this one renders.
+            if kind.uses_map() {
+                mask.hash(&mut h);
+            }
+            let own = h.finish();
+
+            chain = if kind.uses_map() || mask.is_none() {
+                own
+            } else {
+                let mut h = DefaultHasher::new();
+                own.hash(&mut h);
+                mask.hash(&mut h);
+                h.finish()
+            };
+
+            if !kind.is_compute() {
+                continue;
+            }
+            if !self.compute_cache.contains_key(&i) {
+                let Some(slot) = self.new_compute_cache(device) else {
+                    continue;
+                };
+                self.compute_cache.insert(i, slot);
+            }
+            let Some(slot) = self.compute_cache.get_mut(&i) else {
+                continue;
+            };
+            slot.dispatch = match slot.key {
+                None => true,
+                Some(cached) => cached != own && settled,
+            };
+            if slot.dispatch {
+                slot.key = Some(own);
+            }
+        }
     }
 
     /// Drop masks whose entries no longer exist (or no longer reference
@@ -773,7 +969,17 @@ impl RenderResources {
     /// effect into the scratch texture, then the compose blend into the real
     /// output — so the ping-pong parity is the same either way. The final
     /// output is `targets.final_bg(n)`.
-    fn encode_stack(&self, encoder: &mut wgpu::CommandEncoder, instances: &[EffectInstance]) {
+    ///
+    /// `use_cache` opts a compute entry into the result cache that
+    /// [`plan_compute`](RenderResources::plan_compute) prepared for it — the
+    /// interactive preview does, export and the goldens do not, so what leaves
+    /// the app is always freshly dispatched.
+    fn encode_stack(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        instances: &[EffectInstance],
+        use_cache: bool,
+    ) {
         let Some(targets) = &self.targets else {
             return;
         };
@@ -804,9 +1010,17 @@ impl RenderResources {
                     Some(_) => &targets.tmp_view,
                     None => targets.out_view(i),
                 };
-                match &targets.compute_bgs {
+                // With a cache slot the dispatch writes (and the copy reads)
+                // that entry's own texture, and may be skipped outright.
+                // Without one it goes through the shared store, always.
+                let cached = use_cache.then(|| self.compute_cache.get(&i)).flatten();
+                let (bgs, sample_bg, dispatch) = match cached {
+                    Some(c) => (Some(&c.compute_bgs), &c.sample_bg, c.dispatch),
+                    None => (targets.compute_bgs.as_ref(), &targets.store_bg, true),
+                };
+                match bgs {
                     Some(bgs) => {
-                        {
+                        if dispatch {
                             let mut pass =
                                 encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                                     label: Some("pixrupt.stack_compute_pass"),
@@ -838,7 +1052,7 @@ impl RenderResources {
                             "pixrupt.stack_compute_copy",
                             copy_target,
                             &identity.offscreen,
-                            &targets.store_bg,
+                            sample_bg,
                             &[0],
                         );
                     }
@@ -993,7 +1207,7 @@ impl RenderResources {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("pixrupt.save"),
         });
-        self.encode_stack(&mut encoder, instances);
+        self.encode_stack(&mut encoder, instances, false);
         {
             // Final identity pass: resample the stack output (or the raw
             // source for an empty stack) into the readback target. Identity
@@ -1147,41 +1361,17 @@ impl RenderResources {
                 })
             });
 
-        let compute_bg = |scratch: &wgpu::Buffer, input_view: &wgpu::TextureView| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("pixrupt.compute_bind_group"),
-                layout: &self.compute_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &self.uniform_buffer,
-                            offset: 0,
-                            size: wgpu::BufferSize::new(UNIFORM_BUFFER_SIZE),
-                        }),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(input_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::TextureView(&store_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: scratch.as_entire_binding(),
-                    },
-                ],
-            })
-        };
         let compute_bgs = scratch.as_ref().map(|buf| {
             [
-                compute_bg(buf, &source_view),
-                compute_bg(buf, &ping_view),
-                compute_bg(buf, &pong_view),
+                self.make_compute_bg(device, &source_view, &store_view, buf),
+                self.make_compute_bg(device, &ping_view, &store_view, buf),
+                self.make_compute_bg(device, &pong_view, &store_view, buf),
             ]
         });
+
+        // Every cached compute result views the old textures, which are about
+        // to be dropped — and may be the wrong size for the new image anyway.
+        self.compute_cache.clear();
 
         self.targets = Some(StackTargets {
             source_bg: self.make_bind_group(device, &source_view),
@@ -1190,6 +1380,7 @@ impl RenderResources {
             store_bg: self.make_bind_group(device, &store_view),
             tmp_bg: self.make_bind_group(device, &tmp_view),
             compute_bgs,
+            scratch,
             source_view,
             ping_view,
             pong_view,
@@ -1227,6 +1418,10 @@ pub struct EffectCallback {
     pub upload: Option<TextureUpload>,
     /// Masks dirtied by brush strokes since the last frame.
     pub mask_uploads: Vec<MaskUpload>,
+    /// False while the pointer is held. Compute entries hold their last
+    /// result through a drag and recompute on release, so an expensive effect
+    /// costs one dispatch per gesture instead of one per frame.
+    pub settled: bool,
 }
 
 impl egui_wgpu::CallbackTrait for EffectCallback {
@@ -1247,7 +1442,8 @@ impl egui_wgpu::CallbackTrait for EffectCallback {
         }
         res.prune_masks(&self.effects);
         res.write_uniforms(queue, &self.effects);
-        res.encode_stack(encoder, &self.effects);
+        res.plan_compute(device, &self.effects, self.settled);
+        res.encode_stack(encoder, &self.effects, true);
         Vec::new()
     }
 
@@ -1315,5 +1511,95 @@ mod tests {
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{name} failed validation: {e}"));
         }
+    }
+
+    /// The compute cache must re-dispatch exactly when the pixels or params
+    /// feeding a compute entry change — and, while the pointer is held, must
+    /// keep showing the last result instead of recomputing every frame.
+    #[test]
+    fn compute_cache_tracks_its_inputs() {
+        use crate::effects::{BrightnessUniforms, Effect, PixelSortUniforms};
+
+        let (device, queue, _info) = crate::golden::gpu();
+        let mut res = RenderResources::new(&device, SAVE_FORMAT);
+        res.upload_texture(
+            &device,
+            &queue,
+            &TextureUpload {
+                rgba: default_image(64, 64),
+                width: 64,
+                height: 64,
+            },
+        );
+
+        let sort = |threshold: f32| PixelSortUniforms {
+            threshold,
+            ..Default::default()
+        };
+        let bright = |brightness: f32| BrightnessUniforms {
+            brightness,
+            _pad: [0.0; 3],
+        };
+        // The sort sits downstream of a cheap fragment effect, so the test
+        // covers both its own params and the chain feeding it.
+        let mut stack = vec![
+            EffectInstance::unmasked(Effect::Brightness(bright(0.0))),
+            EffectInstance::unmasked(Effect::PixelSort(sort(0.25))),
+        ];
+        let dispatched = |res: &RenderResources| {
+            res.compute_cache
+                .get(&1)
+                .expect("compute entry has no cache slot")
+                .dispatch
+        };
+
+        // Nothing has been rendered into the slot yet: it runs even mid-drag,
+        // because there is no stale result to show.
+        res.plan_compute(&device, &stack, false);
+        assert!(dispatched(&res), "first plan must dispatch");
+
+        // Same stack, same pixels: pure reuse.
+        res.plan_compute(&device, &stack, true);
+        assert!(!dispatched(&res), "unchanged stack must not dispatch");
+
+        // Its own threshold moved, but the pointer is still down.
+        stack[1] = EffectInstance::unmasked(Effect::PixelSort(sort(0.4)));
+        res.plan_compute(&device, &stack, false);
+        assert!(
+            !dispatched(&res),
+            "mid-drag change must hold the last result"
+        );
+
+        // Pointer released: pay for it once.
+        res.plan_compute(&device, &stack, true);
+        assert!(dispatched(&res), "release must recompute");
+        res.plan_compute(&device, &stack, true);
+        assert!(!dispatched(&res), "recompute must then be cached");
+
+        // An upstream entry changes the pixels the sort reads.
+        stack[0] = EffectInstance::unmasked(Effect::Brightness(bright(0.3)));
+        res.plan_compute(&device, &stack, true);
+        assert!(dispatched(&res), "upstream change must invalidate");
+
+        // Reordering moves the sort to index 0, where it reads the source
+        // directly — a different input, and a different cache slot.
+        stack.swap(0, 1);
+        res.plan_compute(&device, &stack, true);
+        assert!(
+            !res.compute_cache.contains_key(&1),
+            "slot for a non-compute index must be dropped"
+        );
+        assert!(
+            res.compute_cache
+                .get(&0)
+                .expect("moved compute entry has no cache slot")
+                .dispatch,
+            "reorder must dispatch at the new index"
+        );
+
+        // Dropping the compute entry (now at index 0) frees its texture.
+        stack.remove(0);
+        res.plan_compute(&device, &stack, true);
+        assert!(res.compute_cache.is_empty(), "removed entry must be pruned");
     }
 }
