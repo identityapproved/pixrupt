@@ -6,6 +6,18 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only ""- there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-08-21 -- compute result cache (branch `perf/renderer-compute-cache`)
+
+Preview only: `encode_stack` grew a `use_cache` flag and export/goldens pass
+`false`, so what leaves the app is always freshly dispatched and every baseline
+is untouched. Cache slots are full-res `STORE_FORMAT` textures, one per compute
+entry in the stack, so a second compute entry cannot clobber the first.
+
+- [ ] [`src/renderer.rs`](src/renderer.rs) -- added `ComputeCache` (sample_bg, compute_bgs[3], key, dispatch), `RenderResources::compute_cache: HashMap<usize, ComputeCache>` + `mask_generation`, `plan_compute()` (chain hash over kind/uniform_bytes/passes/mask, cache-slot alloc + prune, dispatch decision), `new_compute_cache()`, `make_compute_bg()` (extracted from `upload_texture`'s local closure, now also called by `new_compute_cache`), `StackTargets::scratch` (buffer kept so cache bind groups can be built later); `MaskRes.generation`; `encode_stack(.., use_cache: bool)` selects cache vs shared `store_bg` and skips the dispatch on a hit; `EffectCallback.settled`; `upload_texture` clears the cache. Test: added `compute_cache_tracks_its_inputs` (first plan dispatches, unchanged reuses, mid-drag change holds, release recomputes, upstream change invalidates, reorder moves the slot, removal prunes).
+- [ ] [`src/main.rs`](src/main.rs) -- callback construction passes `settled: !pointer.any_down()`.
+- [ ] [`src/golden.rs`](src/golden.rs) -- `gpu()` -> `pub(crate)` for reuse by the renderer test.
+- [ ] [`ROADMAP.md`](ROADMAP.md) -- v0.6.x caching item marked DONE with the as-built note.
+
 ## 2026-08-16 -- release v0.6.0 (branch `chore/meta-release-v0-6`)
 
 Compute and iterative passes complete the pixel-sort/analog phase. Status now points to the required v0.6.x optimization work before v0.7.

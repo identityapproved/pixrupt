@@ -96,7 +96,8 @@ fn fixture_rgba(w: u32, h: u32) -> Vec<u8> {
 }
 
 /// Headless device: any available adapter (lavapipe on the original dev laptop).
-fn gpu() -> (wgpu::Device, wgpu::Queue, wgpu::AdapterInfo) {
+/// `pub(crate)` so other test modules can borrow the same setup.
+pub(crate) fn gpu() -> (wgpu::Device, wgpu::Queue, wgpu::AdapterInfo) {
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::from_env_or_default());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::LowPower,

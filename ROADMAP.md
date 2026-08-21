@@ -462,7 +462,7 @@ so the same run is processed `run_len` times over.
   a single channel instead of re-deriving luma/saturation/hue from RGB on
   every one of those loads. Cuts the per-load cost, and removes the hue
   branch from the hot path.
-- **Cache the result and recompute on pointer release.** A compute entry's
+- **DONE — Cache the result and recompute on pointer release.** A compute entry's
   output is a pure function of its input pixels and its uniform bytes, so
   cache the produced texture and invalidate on a hash of those. The undo
   history already has exactly the signal needed (`history_tick`'s
@@ -470,6 +470,18 @@ so the same run is processed `run_len` times over.
   release instead of every frame. This is general — it helps every expensive
   effect, not just this one — and is the single biggest win for *interactive*
   feel as opposed to raw throughput.
+  *Landed:* `RenderResources::plan_compute` walks the stack once per frame
+  building a *chain* hash — each entry folds in the previous entry's hash plus
+  its own kind, uniform bytes, pass count and mask generation — so an entry's
+  key changes exactly when the pixels feeding it do. Each compute entry gets
+  its own `STORE_FORMAT` cache texture (rather than sharing `store_view`, which
+  a later compute entry would clobber) and the dispatch writes straight into
+  it, so a hit costs nothing beyond the copy pass that was always there. The
+  pointer-up signal is passed through `EffectCallback::settled`: a stale cache
+  is shown as-is for the length of a gesture and recomputed once on release,
+  except on the very first frame, where there is nothing to show yet. Export
+  and the goldens pass `use_cache: false` to `encode_stack` and always
+  dispatch, so every baseline is unchanged.
 - **Bounded preview resolution.** Render the interactive preview at a capped
   long edge and export at native resolution. This was deliberately dropped
   when the external plan was merged (v0.3.x), on the grounds that the stack
