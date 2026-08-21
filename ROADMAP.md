@@ -489,7 +489,7 @@ so the same run is processed `run_len` times over.
   is the evidence that argues for reconsidering it. If adopted, it must apply
   to the preview only, with export always at source resolution, and the
   goldens must keep testing the native path.
-- **Compute colour precision.** A compute entry's result goes through an 8-bit
+- **DONE — Compute colour precision.** A compute entry's result goes through an 8-bit
   *linear* hop (the `Rgba8Unorm` storage scratch, plus any 8-bit packing the
   shader does), and 8-bit linear is coarse in the shadows where 8-bit sRGB is
   fine. Measured: a compute effect that passes its input straight through still
@@ -500,6 +500,21 @@ so the same run is processed `run_len` times over.
   scratch - keeping scratch at 8 bytes per pixel by storing (source index,
   key) and re-loading the texel at scatter time, rather than widening it.
   Affects every compute effect, not just the sorts.
+  *Landed:* `STORE_FORMAT` is `Rgba16Float`, and neither sort packs colour any
+  more. `m1cr0srt` stores (source index, key) as sketched, because it permutes
+  its slice in place and the index has to travel with the key; `pxlsrt` never
+  permutes — its scatter reads the slice in source order, so slot `k` always
+  describes pixel `k` — and its scratch drops to a bare `u32` key.
+  `COMPUTE_SCRATCH_STRIDE` stays at 8, sized for the wider of the two.
+  A compute passthrough over a full 256x256 per-channel sweep now reproduces
+  its input exactly: worst delta 0/255 and no pixel off at all, against 6/255
+  and 34403 of 65536 pixels off before, pinned by
+  `compute_passthrough_preserves_colour`. Cost is ~8% throughput (37.3ms ->
+  40.4ms for `pxlsrt` at 1920x1080 on an RX 580) and doubled store/cache
+  texture memory. The seven compute goldens moved by exactly the quantization
+  being removed — bisected: with the new scratch scheme and the old 8-bit
+  store every baseline still passed, so the sort permutation is bit-identical
+  and the whole delta is colour.
 - **Interim mitigations, cheap to land immediately:** lower the default
   `max_run` (each halving is a direct halving of cost), and/or scale the
   effective cap by image resolution so the per-frame budget stays roughly

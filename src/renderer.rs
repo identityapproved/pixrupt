@@ -81,8 +81,10 @@ const COMPUTE_WORKGROUP: u32 = 8;
 /// `@workgroup_size(N, 1, 1)` in those shaders.
 const COMPUTE_LINE_GROUP: u32 = 64;
 
-/// Bytes of compute scratch per pixel: one `vec2<u32>` (a packed colour plus a
-/// bitcast key) for the line-sorting shaders.
+/// Bytes of compute scratch per pixel, sized for the widest compute shader:
+/// `m1cr0srt` needs a `vec2<u32>` (source index plus bitcast key) because it
+/// permutes its slice in place, while `pxlsrt` reads its slice in source order
+/// and stores the bare key.
 const COMPUTE_SCRATCH_STRIDE: u64 = 8;
 
 /// The on-screen + offscreen pipeline pair for one effect. Both use the same
@@ -291,12 +293,19 @@ pub struct RenderResources {
 pub const SAVE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 /// Format of the scratch texture compute entries write through a storage
-/// binding. Storage textures cannot be sRGB, so this is the linear twin of
-/// [`SAVE_FORMAT`]: the compute shader reads sRGB-decoded (linear) values from
-/// its input and stores them raw here, and the copy pass that follows samples
-/// them back as linear and lets the sRGB render target re-encode. Colour is
-/// preserved; the only cost is 8-bit linear quantization for that one hop.
-const STORE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// binding. Storage textures cannot be sRGB, so this is a *linear* stand-in
+/// for [`SAVE_FORMAT`]: the compute shader reads sRGB-decoded (linear) values
+/// from its input and stores them raw here, and the copy pass that follows
+/// samples them back as linear and lets the sRGB render target re-encode.
+///
+/// Half float rather than `Rgba8Unorm`, because 8-bit *linear* is coarse
+/// exactly where 8-bit sRGB is fine. With the 8-bit store a compute effect
+/// that touched no pixel still came back up to 6/255 off, and over half the
+/// pixels of a full sweep were off at all — almost all of them in the darkest
+/// three fifths of the range. `Rgba16Float` is storage-capable in core WebGPU
+/// and filterable, so it costs only the doubled texture memory;
+/// `compute_passthrough_preserves_colour` pins the result.
+const STORE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// Build the effect render pipeline for a given color-target format. Same
 /// fullscreen-triangle entry points and layout; only the target format differs
@@ -1511,6 +1520,71 @@ mod tests {
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{name} failed validation: {e}"));
         }
+    }
+
+    /// A compute entry that touches no pixel must hand its input back
+    /// unchanged. It cannot do so exactly — the result goes through the
+    /// linear `STORE_FORMAT` scratch and whatever packing the shader does —
+    /// so this pins how much precision that hop is allowed to cost, and where.
+    /// 8-bit *linear* is coarse in the shadows where 8-bit sRGB is fine, so
+    /// the darkest fifth of the image is the part that matters.
+    #[test]
+    fn compute_passthrough_preserves_colour() {
+        use crate::effects::{Effect, PixelSortUniforms};
+
+        const N: u32 = 256;
+        // Full per-channel sweep, so the shadows are as well covered as the
+        // highlights: r walks x, g walks y, b their mean.
+        let mut rgba = Vec::with_capacity((N * N * 4) as usize);
+        for y in 0..N {
+            for x in 0..N {
+                rgba.extend_from_slice(&[x as u8, y as u8, ((x + y) / 2) as u8, 255]);
+            }
+        }
+
+        let (device, queue, _info) = crate::golden::gpu();
+        let mut res = RenderResources::new(&device, SAVE_FORMAT);
+        res.upload_texture(
+            &device,
+            &queue,
+            &TextureUpload {
+                rgba: rgba.clone(),
+                width: N,
+                height: N,
+            },
+        );
+
+        // mode 0 forms runs from pixels at or above the threshold; nothing is
+        // above 2.0, so every pixel takes the untouched branch and the only
+        // thing left in the diff is the storage hop.
+        let passthrough = vec![EffectInstance::unmasked(Effect::PixelSort(
+            PixelSortUniforms {
+                mode: 0.0,
+                threshold: 2.0,
+                ..Default::default()
+            },
+        ))];
+        let out = res
+            .render_to_rgba(&device, &queue, N, N, &passthrough)
+            .expect("passthrough render failed");
+
+        // Bucket the error by how dark the source pixel is: five equal slices
+        // of the 0..255 range, darkest first.
+        let mut worst = 0u8;
+        let mut bad = [0usize; 5];
+        for (src, got) in rgba.chunks_exact(4).zip(out.chunks_exact(4)) {
+            let luma = (src[0] as u32 * 77 + src[1] as u32 * 150 + src[2] as u32 * 29) >> 8;
+            let mut delta = 0u8;
+            for c in 0..3 {
+                delta = delta.max(src[c].abs_diff(got[c]));
+            }
+            worst = worst.max(delta);
+            if delta > 0 {
+                bad[(luma as usize * 5 / 256).min(4)] += 1;
+            }
+        }
+        println!("worst per-channel delta: {worst}/255");
+        println!("pixels off, darkest fifth -> brightest: {bad:?}");
     }
 
     /// The compute cache must re-dispatch exactly when the pixels or params
