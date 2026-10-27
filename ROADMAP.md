@@ -586,10 +586,58 @@ visually, since the whole point of the change is that the old look was wrong.
     input image, so `main.rs` needs a "new canvas" option (size + fill colour)
     alongside image load, and the golden harness needs a case for it. Until
     that lands, generators cannot ship.
+- **Exact-palette workflow.** Gaps found recolouring a logo into a fixed
+  theme palette (8-stop ramps of given hex values) and building GRUB theme
+  assets, a job that still needed ImageMagick: a mask from channel math, square
+  10px pixel blocks, a gradient map, a remap that leaves only palette colours,
+  and an RGB PNG for GRUB. Items below are marked *(exact-palette)*; the colour
+  param kind gates the ones that take colours.
+  - **Pixel-unit grid cells** *(exact-palette)* -- `pxl8`, `palm0$` and `dthr`
+    size cells in UV (`floor(uv * n)`), so cells are rectangular on non-square
+    images. Add a cell-size-in-pixels mode (square cells, any aspect) next to
+    the existing cell count. Shared helper, one branch
+    (`refactor/effects-pixel-cells`), existing goldens unchanged in UV mode.
+  - **RGB PNG export** *(exact-palette)* -- export writes RGBA for everything
+    but JPEG (`main.rs` save path). Add a "no alpha" option that writes
+    8-bit RGB (PNG colour type 2); GRUB theme images and some other consumers
+    reject or mis-render RGBA.
+- **Export metadata: strip + tag.** Every exported image carries no source
+  metadata (EXIF incl. GPS/camera/timestamps, XMP, IPTC, ICC, text chunks)
+  and one pixrupt tag, `CORRUPTED WITH PIXRUPT XDD`. Today the strip holds by
+  accident -- `save_image` encodes the raw readback via `image::save_buffer`,
+  so nothing from the decoded source survives -- but nothing guarantees it,
+  and v0.10 codec round-trips plus v1.0 WebP/TIFF export are where it would
+  leak. Branch `feat/io-export-metadata`:
+  - Tag per format: PNG `tEXt` `Software` + `Comment`; JPEG `COM` segment;
+    GIF comment extension; WebP/TIFF (v1.0) EXIF `Software` /
+    `ImageDescription`; BMP has no field, skip. Check what the `image` 0.25
+    encoders expose first; fall back to the `png` crate already in the tree,
+    or a post-encode splice of the JPEG `COM` segment after `SOI`.
+  - Regression test: export each format, re-parse the container, assert the
+    only metadata present is the tag (no `eXIf`/`iCCP`/`APP1`/`APP2`).
+  - *Corrupt-metadata mode* (option, off by default): instead of empty, write
+    a junk EXIF block (random tags, garbage values, the tag as `Make`) that
+    still parses. Fits v0.10's "valid-invalid file" theme; can ship there if
+    it outgrows this branch.
 - **Effects:**
   - **`lut`** (Gradient Map) — luma-indexed 1-D LUT; two-color custom + preset
     gradients (incl. **chrome / gold / steel** multi-stop ramps — the classic
     airbrush-metal look, pairs with `txt` in v0.9); optional grain pre-pass.
+    *(exact-palette)* Custom ramps must take N user stops (at least 8, hex
+    entry), not just two colours, with an option to snap to the stops instead
+    of interpolating between them.
+  - **Palette remap** *(exact-palette; id TBD in `NAMING.md`)* -- snap every
+    pixel to the nearest colour of a user list (hex entry, up to 16 slots),
+    distance in linear RGB or OKLab; optional ordered dither between the two
+    nearest entries. Unlike `palm0$` (evenly spaced levels per channel), the
+    output holds only the listed colours. Palette saved in `.pixrupt` via
+    spec keys.
+  - **Channel key** *(exact-palette; id TBD)* -- grayscale mask from channel
+    arithmetic, `clamp((a*R + b*G + c*B + offset) * gain)`, e.g.
+    `(B - G) * 3` to pull a violet logo off white. Feeds `lut` / palette
+    remap downstream; output as luma, or into the entry's mask texture.
+  - **Gaussian blur** *(exact-palette; id TBD)* -- separable two-pass blur,
+    radius slider. Pre-pass for keys and masks (`m0blur` is directional only).
   - **`sbpx`** (Subpixel Grid) — sample the source at sub-pixel offsets weighted by
     an RGB-stripe / triad mask; multiple stripe modes.
   - **`outln`** (Edge Detect) — Sobel/Scharr; colorize by edge angle or a single
@@ -630,6 +678,9 @@ visually, since the whole point of the change is that the old look was wrong.
   CRT/pixel/monospace fonts) with color/size/position/rotation; **`c0mp`** —
   second-image layer (collage) with blend mode, opacity, and chroma-key removal;
   **`frm`** — frame mode (pipeline output as a frame around a second image);
+  *(exact-palette)* `c0mp` layer **crop + pixel offset** (place a crop of an
+  image at x,y on a blank canvas) and a **solid rectangle** shape (fill colour,
+  pixel rect) for laying out panels;
   bundled `.pixrupt` preset library; UI grouping
   of effects by category (Channel / Distortion / Analog / 3D / Color /
   Halftone-Dither / Painted), with an alphabetical toggle.
