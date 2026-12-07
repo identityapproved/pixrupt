@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// palm0$ — palette quantize / mosaic: pixelate to an n-cell grid, then quantize
+// posterize — palette quantize / mosaic: pixelate to an n-cell grid, then quantize
 // each colour channel to `levels` discrete steps. The pixelation gives the
 // mosaic blocks; the level reduction gives the limited-palette / posterized
-// look. Unit-space grid, square cells in UV (matches pxl8 / blkdsp).
+// look. Unit-space grid, square cells in UV (matches pixelate / block_shift).
 
 struct Uniforms {
     cells: f32,

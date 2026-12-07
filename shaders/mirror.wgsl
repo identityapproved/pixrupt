@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// mrr — mirror / reflect: fold one side of the image across a line onto the
+// mirror — mirror / reflect: fold one side of the image across a line onto the
 // other. `axis` picks the line orientation (0 = vertical line, mirror left↔
 // right; 1 = horizontal line, mirror top↔bottom); `position` is where the line
 // sits in [0,1]. Coords past the kept side are reflected; the Repeat sampler

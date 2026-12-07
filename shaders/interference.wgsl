@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// 1ntrf3rns - moire: a rotatable frequency grid (cos * cos) beaten against the
+// moire - moire: a rotatable frequency grid (cos * cos) beaten against the
 // image. Rotation is the point - an axis-aligned grid just looks like a screen
 // door, while an angled one interferes with whatever structure the image
 // already has and produces the shimmering bands moire is named for.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// 1nvrt — invert colors, mixed by `amount`.
+// invert — invert colors, mixed by `amount`.
 
 struct Uniforms {
     amount: f32,

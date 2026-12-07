@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// sl1c3rpt — slice repeat: freeze a 1-pixel slice (a column or row at
+// slice_repeat — slice repeat: freeze a 1-pixel slice (a column or row at
 // `position`) and stretch it across the span `position .. position + extent`,
 // like a window smearing while it drags. The rest of the image is untouched,
 // so the far edge of the span is a hard glitch cut.

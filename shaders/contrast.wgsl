@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// cntrst — expand/compress contrast around mid-gray (0.5), clamped to [0,1].
+// contrast — expand/compress contrast around mid-gray (0.5), clamped to [0,1].
 
 struct Uniforms {
     contrast: f32,

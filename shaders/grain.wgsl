@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// gr41n - film/tape grain: seeded hash noise blended over the image. Grain is
+// grain - film/tape grain: seeded hash noise blended over the image. Grain is
 // quantized to a cell size (so it can be clumpy rather than always 1-pixel),
 // optionally per-channel instead of monochrome, and blended in one of three
 // modes - add is flat, overlay keeps the extremes, soft-light is the gentlest.

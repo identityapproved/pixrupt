@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// pxl8 — pixelate: quantize UV to an n-cell grid and sample each cell's centre,
+// pixelate — pixelate: quantize UV to an n-cell grid and sample each cell's centre,
 // collapsing every fragment in a cell to one colour. Unit-space grid, so cells
-// are square in UV (rectangular on non-square images), matching blkdsp.
+// are square in UV (rectangular on non-square images), matching block_shift.
 
 struct Uniforms {
     cells: f32,

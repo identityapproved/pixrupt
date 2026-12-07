@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// hlft — halftone: reprint the image as a grid of black ink dots on white, the
+// halftone — halftone: reprint the image as a grid of black ink dots on white, the
 // dot area growing as the local tone darkens (classic newspaper screen). Each
 // cell samples the source at its centre, converts to Rec.601 luma, and draws a
 // filled disc whose radius tracks the ink coverage `sqrt(1 - luma)`.

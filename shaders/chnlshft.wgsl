@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// chnl$hft — channel shift: each channel sampled at its own UV offset.
+// rgb_shift — channel shift: each channel sampled at its own UV offset.
 // mode 0 = RGB (shift primaries); mode 1 = CMY (shift secondaries).
 
 struct Uniforms {

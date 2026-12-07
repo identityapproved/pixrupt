@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// d3z2luma — desaturate toward luma, mixed by `amount`.
+// grayscale — desaturate toward luma, mixed by `amount`.
 
 struct Uniforms {
     amount: f32,

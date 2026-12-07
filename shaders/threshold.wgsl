@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// thrsh — threshold: 1-bit luma cut. Compute Rec.601 luma and hard-cut to
+// threshold — threshold: 1-bit luma cut. Compute Rec.601 luma and hard-cut to
 // black or white at `cutoff`; every fragment becomes pure black or white.
 
 struct Uniforms {

@@ -299,7 +299,7 @@ fn golden_images() {
             },
         ))],
     ));
-    // The same parameters through `m1cr0srt`, which must leave long runs
+    // The same parameters through `micro_sort`, which must leave long runs
     // untouched because a full-width run exceeds its cap. Pins the contract
     // that separates the two sort effects.
     cases.push((
@@ -313,8 +313,8 @@ fn golden_images() {
         ))],
     ));
     // The decisive case for the split: a threshold of 0 puts every pixel in a
-    // run, so each line is one full-width span. `pxlsrt` sorts it end to end
-    // (long smears); `m1cr0srt` above skips it as over-long.
+    // run, so each line is one full-width span. `pixel_sort` sorts it end to end
+    // (long smears); `micro_sort` above skips it as over-long.
     cases.push((
         "pixelsort_whole_line".into(),
         vec![EffectInstance::unmasked(Effect::PixelSort(

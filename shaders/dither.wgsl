@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// dthr — ordered dither: quantize each channel to `levels` steps, using a 4x4
+// dither — ordered dither: quantize each channel to `levels` steps, using a 4x4
 // Bayer matrix as the per-cell threshold so the quantization error is diffused
 // into a stable crosshatch pattern rather than flat banding. The image is first
 // bucketed into a `cells`-wide grid (resolution-independent), and both the

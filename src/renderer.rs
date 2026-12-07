@@ -70,7 +70,7 @@ pub const MAX_STACK: usize = 16;
 
 /// Hard ceiling on the passes one entry may request via [`Effect::passes`].
 /// A slider must never be able to queue unbounded GPU work — same lesson as
-/// `pxlsrt`'s run cap.
+/// `pixel_sort`'s run cap.
 pub const MAX_PASSES: u32 = 16;
 
 /// Tile edge for [`ComputeDispatch::PerPixel`]; must match
@@ -82,8 +82,8 @@ const COMPUTE_WORKGROUP: u32 = 8;
 const COMPUTE_LINE_GROUP: u32 = 64;
 
 /// Bytes of compute scratch per pixel, sized for the widest compute shader:
-/// `m1cr0srt` needs a `vec2<u32>` (source index plus bitcast key) because it
-/// permutes its slice in place, while `pxlsrt` reads its slice in source order
+/// `micro_sort` needs a `vec2<u32>` (source index plus bitcast key) because it
+/// permutes its slice in place, while `pixel_sort` reads its slice in source order
 /// and stores the bare key.
 const COMPUTE_SCRATCH_STRIDE: u64 = 8;
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// blkdsp — block displace: quantize UV to a block grid, hash each block to a
+// block_shift — block displace: quantize UV to a block grid, hash each block to a
 // pseudo-random direction, and offset that block's samples by hash *
 // displacement. The Repeat sampler wraps offset coords, so no clamping.
 

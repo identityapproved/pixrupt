@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// pxlsrt - pixel sort, the real thing: find runs of contiguous pixels whose key
+// pixel_sort - pixel sort, the real thing: find runs of contiguous pixels whose key
 // (luma / saturation / hue) sits on the chosen side of a threshold, and sort
 // every run by that key regardless of how long it is. Long runs are the point -
 // they are what produce the smooth banded smears the effect is known for.
@@ -20,7 +20,7 @@
 // keeps colour at the input's full precision all the way to the store instead
 // of round-tripping it through 8 bits.
 //
-// See `m1cr0srt` for the opposite behaviour: sort only short runs and pass long
+// See `micro_sort` for the opposite behaviour: sort only short runs and pass long
 // ones through, which speckles rather than smears.
 
 struct Uniforms {
