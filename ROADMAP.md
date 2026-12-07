@@ -216,10 +216,6 @@ For effects that consume the entry's brush-painted R8 texture as data (like
 
 - Cut `<type>/<area>-<slug>` from latest `main`; never commit work to `main`
   directly (governance files `LICENSE` / `CLA.md` excepted).
-- Record every changed file in the maintainer's local review journal (kept
-  out of git): one unchecked checkbox line per file naming the symbols that
-  changed, ascii punctuation only. Rationale goes in code comments and the
-  commit message.
 - Commit with `git commit -s`, imperative subject, staged **by path**. No
   `Co-Authored-By` trailers.
 - Hand the branch to the user for review, and stop. On their go-ahead,
