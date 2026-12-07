@@ -38,7 +38,7 @@ fn main() -> eframe::Result<()> {
         // glitch canvas is painted through `egui_wgpu`, which needs the wgpu
         // render state to exist — so we pin the backend instead of letting
         // eframe choose. (On this dev machine wgpu runs on lavapipe software
-        // Vulkan; see CLAUDE.md / the gpu-backend-bay-trail memory.)
+        // Vulkan because its GL driver is broken.)
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
