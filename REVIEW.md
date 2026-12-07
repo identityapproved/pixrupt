@@ -6,6 +6,10 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only ""- there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-12-07 -- status: v0.6.x progress (main)
+
+- [ ] [`CLAUDE.md`](CLAUDE.md) -- Status: `Next:` drops cache and colour precision (done), lists key prepass + bounded preview resolution; `pxlsrt` performance paragraph covers per-line dispatch, compute cache, `Rgba16Float` store, scratch layouts, and the pending lavapipe golden regen.
+
 ## 2026-10-22 -- roadmap: exact-palette gaps (branch `docs/meta-roadmap-palette-gaps`)
 
 Gaps from redoing an ImageMagick lain-palette recolour + GRUB asset job in pixrupt terms; docs only.
