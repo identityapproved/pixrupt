@@ -6,6 +6,12 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only ""- there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-10-22 -- roadmap: exact-palette gaps (branch `docs/meta-roadmap-palette-gaps`)
+
+Gaps from redoing an ImageMagick lain-palette recolour + GRUB asset job in pixrupt terms; docs only.
+
+- [ ] [`ROADMAP.md`](ROADMAP.md) -- v0.8: added "Exact-palette workflow" block (pixel-unit grid cells for `pxl8`/`palm0$`/`dthr`, RGB PNG export); `lut` N-stop custom ramps + snap-to-stops; new effects palette remap, channel key, gaussian blur (ids TBD). v0.9: `c0mp` crop + pixel offset, solid rectangle shape. v0.8: added "Export metadata: strip + tag" item (`feat/io-export-metadata`; per-format `CORRUPTED WITH PIXRUPT XDD` tag, metadata-absence test, optional corrupt-EXIF mode).
+
 ## 2026-08-21 -- compute result cache (branch `perf/renderer-compute-cache`)
 
 Preview only: `encode_stack` grew a `use_cache` flag and export/goldens pass
