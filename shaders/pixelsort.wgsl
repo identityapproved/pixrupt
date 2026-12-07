@@ -13,9 +13,12 @@
 // making the sort stable.
 //
 // One invocation per line (a row, or a column when the axis is vertical). The
-// line is read once into this invocation's slice of the scratch buffer, then
-// each pixel is written straight to its sorted destination in the output - so
-// no second scratch region is needed for the scatter.
+// scratch buffer holds only the sort key per pixel: the slice is never
+// permuted - the scatter reads it in source order and writes each pixel
+// straight to its sorted destination - so slot k always describes pixel k, and
+// its colour can be re-read from the input rather than carried along. That
+// keeps colour at the input's full precision all the way to the store instead
+// of round-tripping it through 8 bits.
 //
 // See `m1cr0srt` for the opposite behaviour: sort only short runs and pass long
 // ones through, which speckles rather than smears.
@@ -41,10 +44,10 @@ struct Uniforms {
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var tex: texture_2d<f32>;
-@group(0) @binding(2) var out_tex: texture_storage_2d<rgba8unorm, write>;
-// Scratch: one (packed colour, bitcast key) pair per pixel. Each invocation
-// owns the contiguous slice for its own line, so no synchronization is needed.
-@group(0) @binding(3) var<storage, read_write> scratch: array<vec2<u32>>;
+@group(0) @binding(2) var out_tex: texture_storage_2d<rgba16float, write>;
+// Scratch: one bitcast key per pixel. Each invocation owns the contiguous
+// slice for its own line, so no synchronization is needed.
+@group(0) @binding(3) var<storage, read_write> scratch: array<u32>;
 
 const LUMA: vec3<f32> = vec3<f32>(0.299, 0.587, 0.114);
 const BUCKETS: i32 = 256;
@@ -121,33 +124,31 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // for either axis.
     let base = u32(line * len);
 
-    // Read the line once, keeping the key alongside the colour so the sort
-    // never re-derives it.
+    // Key the line once, so neither the run walk nor the sort re-derives it.
     for (var i = 0; i < len; i++) {
         let c = textureLoad(tex, at(i, line), 0);
-        scratch[base + u32(i)] = vec2<u32>(pack4x8unorm(c), bitcast<u32>(key_of(c.rgb)));
+        scratch[base + u32(i)] = bitcast<u32>(key_of(c.rgb));
     }
 
     var counts: array<u32, 256>;
     let shortest = i32(max(u.min_run, 2.0));
     var i = 0;
     while (i < len) {
-        let here = scratch[base + u32(i)];
-        if (!in_run(bitcast<f32>(here.y))) {
-            textureStore(out_tex, at(i, line), unpack4x8unorm(here.x));
+        if (!in_run(bitcast<f32>(scratch[base + u32(i)]))) {
+            textureStore(out_tex, at(i, line), textureLoad(tex, at(i, line), 0));
             i += 1;
             continue;
         }
         // Extend to the end of the run. No cap: length is the effect.
         var j = i;
-        while (j + 1 < len && in_run(bitcast<f32>(scratch[base + u32(j + 1)].y))) {
+        while (j + 1 < len && in_run(bitcast<f32>(scratch[base + u32(j + 1)]))) {
             j += 1;
         }
 
         if (j - i + 1 < shortest) {
             // Too short to be interesting; emit it untouched.
             for (var k = i; k <= j; k++) {
-                textureStore(out_tex, at(k, line), unpack4x8unorm(scratch[base + u32(k)].x));
+                textureStore(out_tex, at(k, line), textureLoad(tex, at(k, line), 0));
             }
             i = j + 1;
             continue;
@@ -159,7 +160,7 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
             counts[b] = 0u;
         }
         for (var k = i; k <= j; k++) {
-            let b = bucket_of(bitcast<f32>(scratch[base + u32(k)].y));
+            let b = bucket_of(bitcast<f32>(scratch[base + u32(k)]));
             counts[b] += 1u;
         }
         var acc = 0u;
@@ -169,11 +170,10 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
             acc += c;
         }
         for (var k = i; k <= j; k++) {
-            let e = scratch[base + u32(k)];
-            let b = bucket_of(bitcast<f32>(e.y));
+            let b = bucket_of(bitcast<f32>(scratch[base + u32(k)]));
             let dst = i + i32(counts[b]);
             counts[b] += 1u;
-            textureStore(out_tex, at(dst, line), unpack4x8unorm(e.x));
+            textureStore(out_tex, at(dst, line), textureLoad(tex, at(k, line), 0));
         }
         i = j + 1;
     }

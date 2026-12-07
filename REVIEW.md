@@ -12,6 +12,19 @@ Gaps from redoing an ImageMagick lain-palette recolour + GRUB asset job in pixru
 
 - [ ] [`ROADMAP.md`](ROADMAP.md) -- v0.8: added "Exact-palette workflow" block (pixel-unit grid cells for `pxl8`/`palm0$`/`dthr`, RGB PNG export); `lut` N-stop custom ramps + snap-to-stops; new effects palette remap, channel key, gaussian blur (ids TBD). v0.9: `c0mp` crop + pixel offset, solid rectangle shape. v0.8: added "Export metadata: strip + tag" item (`feat/io-export-metadata`; per-format `CORRUPTED WITH PIXRUPT XDD` tag, metadata-absence test, optional corrupt-EXIF mode).
 
+## 2026-08-21 -- compute colour precision (branch `perf/renderer-compute-precision`)
+
+Bisected: with the new scratch scheme and the old 8-bit store every golden
+still passed, so the sort permutation is bit-identical and the whole baseline
+delta is the store format. Passthrough error 6/255 over 34403 of 65536 pixels
+-> 0/255 over none; ~8% slower (37.3ms -> 40.4ms, `pxlsrt` 1920x1080, RX 580).
+
+- [ ] [`src/renderer.rs`](src/renderer.rs) -- `STORE_FORMAT` `Rgba8Unorm` -> `Rgba16Float`; `COMPUTE_SCRATCH_STRIDE` doc now states it is sized for the wider shader. Test: added `compute_passthrough_preserves_colour` (full 256x256 per-channel sweep through `pxlsrt` with `threshold: 2.0`, error bucketed by luma quintile).
+- [ ] [`shaders/pixelsort.wgsl`](shaders/pixelsort.wgsl) -- `out_tex` -> `texture_storage_2d<rgba16float, write>`; `scratch` `array<vec2<u32>>` -> `array<u32>` (bare key, no index -- the slice is never permuted); dropped `pack4x8unorm`/`unpack4x8unorm`, all four `textureStore` sites now re-load the texel via `textureLoad(tex, at(k, line), 0)`.
+- [ ] [`shaders/microsort.wgsl`](shaders/microsort.wgsl) -- `out_tex` -> `texture_storage_2d<rgba16float, write>`; `scratch` `vec2<u32>` payload packed colour -> source index; write-back re-loads the named texel. `sort_range` unchanged -- it moves whole `vec2<u32>`s.
+- [ ] [`tests/golden/radv-1002-67df/`](tests/golden/radv-1002-67df/) -- regenerated `microsort.png`, `microsort_masked.png`, `microsort_strong.png`, `microsort_whole_line.png`, `pixelsort.png`, `pixelsort_vertical_hue.png`, `pixelsort_whole_line.png`. The lavapipe reference set is NOT regenerated (no lavapipe adapter here) and will flag on that profile until someone reruns it there.
+- [ ] [`ROADMAP.md`](ROADMAP.md) -- v0.6.x colour-precision item marked DONE with the as-built note and the deviation from the `(source index, key)` sketch.
+
 ## 2026-08-21 -- compute result cache (branch `perf/renderer-compute-cache`)
 
 Preview only: `encode_stack` grew a `use_cache` flag and export/goldens pass

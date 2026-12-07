@@ -13,10 +13,16 @@
 // off once it became clear the two looks are different effects.
 //
 // One invocation per line (a row, or a column when the axis is vertical). The
-// line is copied once into this invocation's slice of the scratch buffer as
-// (packed colour, key), runs are found in a single left-to-right walk and
-// insertion-sorted in place, then the slice is written back. Every pixel is
-// read once and written once, and each run is walked and sorted once.
+// line is keyed once into this invocation's slice of the scratch buffer as
+// (source index, key), runs are found in a single left-to-right walk and
+// insertion-sorted in place, then the slice is written back. Each run is
+// walked and sorted once, and each pixel written once.
+//
+// The slice carries the *index* of the pixel it came from, not its colour, so
+// the write-back re-reads the texel it names and colour never round-trips
+// through a packed 8-bit form. The sort permutes the slice, which is why the
+// index has to travel with the key at all - `pxlsrt` never permutes its
+// scratch and so stores the bare key.
 
 struct Uniforms {
     // 0.0 = sort along rows, 1.0 = sort along columns.
@@ -38,8 +44,8 @@ struct Uniforms {
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var tex: texture_2d<f32>;
-@group(0) @binding(2) var out_tex: texture_storage_2d<rgba8unorm, write>;
-// Scratch: one (packed colour, bitcast key) pair per pixel. Each invocation
+@group(0) @binding(2) var out_tex: texture_storage_2d<rgba16float, write>;
+// Scratch: one (source index, bitcast key) pair per pixel. Each invocation
 // owns the contiguous slice for its own line, so no synchronization is needed.
 @group(0) @binding(3) var<storage, read_write> scratch: array<vec2<u32>>;
 
@@ -133,11 +139,10 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // for either axis.
     let base = u32(line * len);
 
-    // Read the line once, keeping the key alongside the colour so the sort
-    // never re-derives it.
+    // Key the line once, so neither the run walk nor the sort re-derives it.
     for (var i = 0; i < len; i++) {
         let c = textureLoad(tex, at(i, line), 0);
-        scratch[base + u32(i)] = vec2<u32>(pack4x8unorm(c), bitcast<u32>(key_of(c.rgb)));
+        scratch[base + u32(i)] = vec2<u32>(u32(i), bitcast<u32>(key_of(c.rgb)));
     }
 
     // Walk the line once, sorting each qualifying run in place.
@@ -161,6 +166,7 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     for (var i = 0; i < len; i++) {
-        textureStore(out_tex, at(i, line), unpack4x8unorm(scratch[base + u32(i)].x));
+        let src = i32(scratch[base + u32(i)].x);
+        textureStore(out_tex, at(i, line), textureLoad(tex, at(src, line), 0));
     }
 }
