@@ -78,7 +78,7 @@ impl Rng {
 // Per-effect uniform structs. Each maps 1:1 to a WGSL `Uniforms` block.
 // ---------------------------------------------------------------------------
 
-/// `n0n3` — passthrough / no effect. No parameters; carries one vec4 of
+/// `none` — passthrough / no effect. No parameters; carries one vec4 of
 /// padding so it shares the common 16-byte uniform shape (the shader ignores
 /// it). This is the startup default, so the canvas shows the raw image.
 #[repr(C)]
@@ -87,7 +87,7 @@ pub struct NoneUniforms {
     pub _pad: [f32; 4],
 }
 
-/// `chrmabrr8` — chromatic aberration. 16 bytes (one vec4).
+/// `chromatic` — chromatic aberration. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct ChromaticUniforms {
@@ -121,7 +121,7 @@ impl CanvasDrag for ChromaticUniforms {
     }
 }
 
-/// `chnl$hft` — channel shift: independent per-channel UV offset. 36 bytes.
+/// `rgb_shift` — channel shift: independent per-channel UV offset. 36 bytes.
 /// vec2 fields are 8-byte aligned in WGSL; placing them at offsets 0/8/16
 /// keeps the Rust `[f32; 2]` layout (4-byte align) byte-identical.
 #[repr(C)]
@@ -175,7 +175,7 @@ impl CanvasDrag for ChannelShiftUniforms {
     }
 }
 
-/// `1nvrt` — invert. Single scalar + padding to one vec4 (16 bytes). The other
+/// `invert` — invert. Single scalar + padding to one vec4 (16 bytes). The other
 /// scalar color ops share this exact layout but keep distinct named types so
 /// each effect's parameter reads clearly at the call site.
 #[repr(C)]
@@ -195,7 +195,7 @@ impl Default for InvertUniforms {
     }
 }
 
-/// `d3z2luma` — grayscale (luma desaturate).
+/// `grayscale` — grayscale (luma desaturate).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct GrayscaleUniforms {
@@ -213,7 +213,7 @@ impl Default for GrayscaleUniforms {
     }
 }
 
-/// `h3u$hft` — hue rotate (luminance-preserving, radians).
+/// `hue_rotate` — hue rotate (luminance-preserving, radians).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct HueUniforms {
@@ -231,7 +231,7 @@ impl Default for HueUniforms {
     }
 }
 
-/// `s4tr8` — saturation scale.
+/// `saturation` — saturation scale.
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct SaturationUniforms {
@@ -249,7 +249,7 @@ impl Default for SaturationUniforms {
     }
 }
 
-/// `br1ghtns` — brightness (additive).
+/// `brightness` — brightness (additive).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct BrightnessUniforms {
@@ -267,7 +267,7 @@ impl Default for BrightnessUniforms {
     }
 }
 
-/// `cntrst` — contrast (expand/compress around mid-gray).
+/// `contrast` — contrast (expand/compress around mid-gray).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct ContrastUniforms {
@@ -285,7 +285,7 @@ impl Default for ContrastUniforms {
     }
 }
 
-/// `w4v3` — sine wave distortion. 16 bytes (one vec4).
+/// `wave` — sine wave distortion. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct WaveUniforms {
@@ -310,7 +310,7 @@ impl Default for WaveUniforms {
     }
 }
 
-/// `blkdsp` — block displace. 16 bytes (one vec4).
+/// `block_shift` — block displace. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct BlockDisplaceUniforms {
@@ -334,7 +334,7 @@ impl Default for BlockDisplaceUniforms {
     }
 }
 
-/// `pxl8` — pixelate. 16 bytes (one vec4).
+/// `pixelate` — pixelate. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct PixelateUniforms {
@@ -352,7 +352,7 @@ impl Default for PixelateUniforms {
     }
 }
 
-/// `palm0$` — palette quantize / mosaic. 16 bytes (one vec4).
+/// `posterize` — palette quantize / mosaic. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct PaletteUniforms {
@@ -373,7 +373,7 @@ impl Default for PaletteUniforms {
     }
 }
 
-/// `mrr` — mirror / reflect across a line. 16 bytes (one vec4).
+/// `mirror` — mirror / reflect across a line. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct MirrorUniforms {
@@ -404,7 +404,7 @@ impl CanvasDrag for MirrorUniforms {
     }
 }
 
-/// `w4rp` — radial warp around a point. 16 bytes (one vec4).
+/// `warp` — radial warp around a point. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct WarpUniforms {
@@ -434,7 +434,7 @@ impl CanvasDrag for WarpUniforms {
     }
 }
 
-/// `thrsh` — threshold (1-bit luma cut). 16 bytes (one vec4).
+/// `threshold` — threshold (1-bit luma cut). 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct ThresholdUniforms {
@@ -452,7 +452,7 @@ impl Default for ThresholdUniforms {
     }
 }
 
-/// `dthr` — ordered (Bayer) dither. 16 bytes (one vec4).
+/// `dither` — ordered (Bayer) dither. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct DitherUniforms {
@@ -497,7 +497,7 @@ impl Default for CrtUniforms {
     }
 }
 
-/// `hlft` — halftone dot screen. 16 bytes (one vec4).
+/// `halftone` — halftone dot screen. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct HalftoneUniforms {
@@ -515,7 +515,7 @@ impl Default for HalftoneUniforms {
     }
 }
 
-/// `bl00mbrn` — bloom/burn. 16 bytes (one vec4).
+/// `bloom_burn` — bloom/burn. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct BloomBurnUniforms {
@@ -540,7 +540,7 @@ impl Default for BloomBurnUniforms {
     }
 }
 
-/// `sl1c3rpt` — slice repeat. 16 bytes (one vec4).
+/// `slice_repeat` — slice repeat. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct SliceRepeatUniforms {
@@ -565,7 +565,7 @@ impl Default for SliceRepeatUniforms {
     }
 }
 
-/// `w4rpm4p` — painted warp map. 16 bytes (one vec4).
+/// `distort` — painted warp map. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct WarpMapUniforms {
@@ -587,7 +587,7 @@ impl Default for WarpMapUniforms {
     }
 }
 
-/// `pxlsrt` — true pixel sort: sorts runs of any length. 32 bytes (two vec4).
+/// `pixel_sort` — true pixel sort: sorts runs of any length. 32 bytes (two vec4).
 /// Deliberately has no `max_run`: unbounded runs are the effect, and the
 /// shader's counting sort makes them cheap. See [`MicroSortUniforms`] for the
 /// short-runs-only variant this was split from.
@@ -631,7 +631,7 @@ impl Default for PixelSortUniforms {
     }
 }
 
-/// `m0sh` — directional smear. 32 bytes (two vec4). Iterative: see
+/// `smear` — directional smear. 32 bytes (two vec4). Iterative: see
 /// [`Effect::passes`].
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
@@ -673,7 +673,7 @@ impl CanvasDrag for SmearUniforms {
     }
 }
 
-/// `chnlsmr` — per-channel directional smear. 32 bytes (two vec4). Iterative.
+/// `rgb_smear` — per-channel directional smear. 32 bytes (two vec4). Iterative.
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct ChannelSmearUniforms {
@@ -713,7 +713,7 @@ impl CanvasDrag for ChannelSmearUniforms {
     }
 }
 
-/// `t4p3` — analog tape. 32 bytes (two vec4).
+/// `tape` — analog tape. 32 bytes (two vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct TapeUniforms {
@@ -755,7 +755,7 @@ impl Default for TapeUniforms {
     }
 }
 
-/// `gr41n` — film/tape grain. 32 bytes (two vec4).
+/// `grain` — film/tape grain. 32 bytes (two vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct GrainUniforms {
@@ -784,7 +784,7 @@ impl Default for GrainUniforms {
     }
 }
 
-/// `m0blur` — directional motion blur. 16 bytes (one vec4).
+/// `motion_blur` — directional motion blur. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct MotionBlurUniforms {
@@ -810,7 +810,7 @@ impl Default for MotionBlurUniforms {
     }
 }
 
-/// `1ntrf3rns` — moire interference grid. 16 bytes (one vec4).
+/// `moire` — moire interference grid. 16 bytes (one vec4).
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct InterferenceUniforms {
@@ -834,7 +834,7 @@ impl Default for InterferenceUniforms {
     }
 }
 
-/// `m1cr0srt` — micro sort. 32 bytes (two vec4). The first compute effect: see
+/// `micro_sort` — micro sort. 32 bytes (two vec4). The first compute effect: see
 /// `shaders/pixelsort.wgsl` for why sorting cannot be a fragment pass.
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
@@ -1174,75 +1174,75 @@ impl EffectKind {
         EffectKind::Interference,
     ];
 
-    /// Styled id shown in the UI.
+    /// Short name shown in the UI: `[a-z0-9_]`, at most 12 chars, unique.
     pub fn label(self) -> &'static str {
         match self {
-            EffectKind::None => "n0n3",
-            EffectKind::Chromatic => "chrmabrr8",
-            EffectKind::ChannelShift => "chnl$hft",
-            EffectKind::Invert => "1nvrt",
-            EffectKind::Grayscale => "d3z2luma",
-            EffectKind::HueRotate => "h3u$hft",
-            EffectKind::Saturation => "s4tr8",
-            EffectKind::Brightness => "br1ghtns",
-            EffectKind::Contrast => "cntrst",
-            EffectKind::Wave => "w4v3",
-            EffectKind::BlockDisplace => "blkdsp",
-            EffectKind::Pixelate => "pxl8",
-            EffectKind::Palette => "palm0$",
-            EffectKind::Mirror => "mrr",
-            EffectKind::Warp => "w4rp",
-            EffectKind::Threshold => "thrsh",
-            EffectKind::Dither => "dthr",
-            EffectKind::Crt => "crt",
-            EffectKind::Halftone => "hlft",
-            EffectKind::BloomBurn => "bl00mbrn",
-            EffectKind::SliceRepeat => "sl1c3rpt",
-            EffectKind::WarpMap => "w4rpm4p",
-            EffectKind::MicroSort => "m1cr0srt",
-            EffectKind::PixelSort => "pxlsrt",
-            EffectKind::Tape => "t4p3",
-            EffectKind::Smear => "m0sh",
-            EffectKind::ChannelSmear => "chnlsmr",
-            EffectKind::Grain => "gr41n",
-            EffectKind::MotionBlur => "m0blur",
-            EffectKind::Interference => "1ntrf3rns",
-        }
-    }
-
-    /// Plain-language name shown as a subtitle.
-    pub fn subtitle(self) -> &'static str {
-        match self {
-            EffectKind::None => "no effect",
-            EffectKind::Chromatic => "chromatic aberration",
-            EffectKind::ChannelShift => "channel shift",
+            EffectKind::None => "none",
+            EffectKind::Chromatic => "chromatic",
+            EffectKind::ChannelShift => "rgb_shift",
             EffectKind::Invert => "invert",
             EffectKind::Grayscale => "grayscale",
-            EffectKind::HueRotate => "hue rotate",
+            EffectKind::HueRotate => "hue_rotate",
             EffectKind::Saturation => "saturation",
             EffectKind::Brightness => "brightness",
             EffectKind::Contrast => "contrast",
-            EffectKind::Wave => "wave distortion",
-            EffectKind::BlockDisplace => "block displace",
+            EffectKind::Wave => "wave",
+            EffectKind::BlockDisplace => "block_shift",
             EffectKind::Pixelate => "pixelate",
-            EffectKind::Palette => "palette quantize",
+            EffectKind::Palette => "posterize",
             EffectKind::Mirror => "mirror",
             EffectKind::Warp => "warp",
             EffectKind::Threshold => "threshold",
+            EffectKind::Dither => "dither",
+            EffectKind::Crt => "crt",
+            EffectKind::Halftone => "halftone",
+            EffectKind::BloomBurn => "bloom_burn",
+            EffectKind::SliceRepeat => "slice_repeat",
+            EffectKind::WarpMap => "distort",
+            EffectKind::MicroSort => "micro_sort",
+            EffectKind::PixelSort => "pixel_sort",
+            EffectKind::Tape => "tape",
+            EffectKind::Smear => "smear",
+            EffectKind::ChannelSmear => "rgb_smear",
+            EffectKind::Grain => "grain",
+            EffectKind::MotionBlur => "motion_blur",
+            EffectKind::Interference => "moire",
+        }
+    }
+
+    /// One-line description shown under the name (catalogue: `EFFECTS.md`).
+    pub fn subtitle(self) -> &'static str {
+        match self {
+            EffectKind::None => "no effect",
+            EffectKind::Chromatic => "symmetric RGB split",
+            EffectKind::ChannelShift => "per-channel offsets",
+            EffectKind::Invert => "invert colours",
+            EffectKind::Grayscale => "luma desaturate",
+            EffectKind::HueRotate => "rotate hue",
+            EffectKind::Saturation => "scale chroma",
+            EffectKind::Brightness => "additive brightness",
+            EffectKind::Contrast => "contrast around mid-gray",
+            EffectKind::Wave => "sine displacement",
+            EffectKind::BlockDisplace => "shifted blocks",
+            EffectKind::Pixelate => "mosaic cells",
+            EffectKind::Palette => "quantized levels per channel",
+            EffectKind::Mirror => "reflect across a line",
+            EffectKind::Warp => "radial pinch / punch",
+            EffectKind::Threshold => "1-bit luma cut",
             EffectKind::Dither => "ordered dither",
             EffectKind::Crt => "scanlines",
-            EffectKind::Halftone => "halftone",
-            EffectKind::BloomBurn => "bloom burn",
-            EffectKind::SliceRepeat => "slice repeat",
-            EffectKind::WarpMap => "painted warp map",
-            EffectKind::MicroSort => "micro sort",
-            EffectKind::PixelSort => "pixel sort",
+            EffectKind::Halftone => "dot screen",
+            EffectKind::BloomBurn => "burnt highlight bloom",
+            EffectKind::SliceRepeat => "repeat one slice",
+            EffectKind::WarpMap => "painted displacement map",
+            EffectKind::MicroSort => "sort short runs only",
+            EffectKind::PixelSort => "sort runs of any length",
             EffectKind::Tape => "analog tape",
             EffectKind::Smear => "directional smear",
-            EffectKind::ChannelSmear => "channel smear",
-            EffectKind::Grain => "grain",
-            EffectKind::MotionBlur => "motion blur",
-            EffectKind::Interference => "moire",
+            EffectKind::ChannelSmear => "per-channel smear",
+            EffectKind::Grain => "film grain",
+            EffectKind::MotionBlur => "directional blur",
+            EffectKind::Interference => "moire interference",
         }
     }
 
@@ -1926,6 +1926,25 @@ pub(crate) fn labeled_slider(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// UI names follow the `EFFECTS.md` rule: lowercase `[a-z0-9_]`, 1..=12
+    /// chars, unique across kinds.
+    #[test]
+    fn labels_are_plain_ids() {
+        let mut seen = Vec::new();
+        for kind in EffectKind::ALL {
+            let label = kind.label();
+            assert!(
+                (1..=12).contains(&label.len())
+                    && label
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'),
+                "{label:?} breaks the name rule",
+            );
+            assert!(!seen.contains(&label), "duplicate label {label:?}");
+            seen.push(label);
+        }
+    }
 
     /// Every spec index must land inside its kind's uniform struct, hit no
     /// padding-only tail slot twice, and use a unique key — the spec tables

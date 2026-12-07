@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// m0sh - directional smear: drag the image along a direction, a little per
+// smear - directional smear: drag the image along a direction, a little per
 // pass, mixing the dragged copy back over the current one. The stack runs this
 // shader `passes` times (see `Effect::passes`), each pass reading the previous
 // pass's output, so the trail compounds - which is what a single-pass blur

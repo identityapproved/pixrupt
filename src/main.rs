@@ -270,7 +270,7 @@ impl Pixrupt {
         // stack with randomized parameters (a fresh look each time) and makes
         // it the canvas target; unticking removes it. One instance per kind
         // for now — the checkbox model can't express duplicates. An empty
-        // stack is the default no-effect state, so `n0n3` isn't listed.
+        // stack is the default no-effect state, so `none` isn't listed.
         ui.label("Effects");
         for (group, kinds) in EffectKind::CATEGORIES {
             ui.add_space(2.0);
@@ -1129,7 +1129,7 @@ mod tests {
         // "distortion" header is expanded.
         h.get_by_label("distortion").click();
         h.run();
-        h.get_by_label("pxl8").click();
+        h.get_by_label("pixelate").click();
         h.run();
         let stack = &h.state().stack;
         assert_eq!(stack.len(), 1);
@@ -1149,7 +1149,7 @@ mod tests {
         h.get_by_label("distortion").click();
         h.run();
         // Box is ticked because pixelate is stacked; clicking it unticks.
-        h.get_by_label("pxl8").click();
+        h.get_by_label("pixelate").click();
         h.run();
         assert!(h.state().stack.is_empty());
     }

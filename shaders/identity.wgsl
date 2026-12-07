@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// n0n3 — passthrough / no effect: sample the image unchanged. The startup
+// none — passthrough / no effect: sample the image unchanged. The startup
 // default so the canvas shows the raw image until the user picks an effect.
 // Binding 0 (uniforms) is declared for layout parity with the other effects
 // but unused.

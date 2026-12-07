@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// w4rpm4p — painted warp: the entry's brush-painted R8 map is a height field,
+// distort — painted warp: the entry's brush-painted R8 map is a height field,
 // and pixels displace along its gradient. Positive strength pulls the image
 // toward the painted ridges (pinch), negative pushes it away (bulge); flat
 // regions — painted or not — stay put, so the warp lives at stroke edges and

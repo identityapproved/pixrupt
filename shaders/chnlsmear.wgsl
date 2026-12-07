@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// chnlsmr - channel smear: the same compounding drag as `m0sh`, but each
+// rgb_smear - channel smear: the same compounding drag as `smear`, but each
 // channel travels a different distance, so the trail separates into colour
 // instead of staying grey. Red drags furthest, green less, blue least (scaled
 // by `spread`), which is why a white highlight leaves a rainbow wake rather
@@ -8,7 +8,7 @@
 //
 // Run over several passes by the stack (see `Effect::passes`); each pass reads
 // the previous one, so the channel separation grows along the path instead of
-// being a fixed offset like `chnl$hft`.
+// being a fixed offset like `rgb_shift`.
 
 struct Uniforms {
     // Smear direction in radians.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// t4p3 - analog tape: the composite-video look, as four stacked artefacts.
+// tape - analog tape: the composite-video look, as four stacked artefacts.
 //
 // 1. Per-line horizontal jitter - each scanline is hash-offset, so straight
 //    edges go ragged the way a worn tape tracks badly.

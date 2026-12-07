@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// s4tr8 — scale chroma around luma. 0 = gray, 1 = unchanged, >1 = boosted.
+// saturation — scale chroma around luma. 0 = gray, 1 = unchanged, >1 = boosted.
 
 struct Uniforms {
     sat: f32,

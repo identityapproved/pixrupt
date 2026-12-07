@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// w4v3 — sine wave distortion: displace UV along one axis by a sine of the
+// wave — sine wave distortion: displace UV along one axis by a sine of the
 // perpendicular axis. axis 0 = shift x by sin(y); axis 1 = shift y by sin(x).
 // The Repeat sampler wraps displaced coords, so no clamping is needed.
 

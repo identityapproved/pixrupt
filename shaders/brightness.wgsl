@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// br1ghtns — additive brightness, clamped to [0,1].
+// brightness — additive brightness, clamped to [0,1].
 
 struct Uniforms {
     brightness: f32,

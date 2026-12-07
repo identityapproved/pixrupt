@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// m1cr0srt - micro sort: sort only *short* runs of pixels, leaving long ones
+// micro_sort - micro sort: sort only *short* runs of pixels, leaving long ones
 // alone. Runs are spans of contiguous pixels whose key (luma / saturation /
 // hue) sits on the chosen side of a threshold; anything longer than `max_run`
 // is passed through untouched.
@@ -8,7 +8,7 @@
 // That inversion is the whole character of this effect. Because the long spans
 // survive and only the small ones are scrambled, the result reads as a fine
 // speckle / dithered grain that follows the image's detail, not as the long
-// smears of a true pixel sort - for those, use `pxlsrt`, which sorts runs of
+// smears of a true pixel sort - for those, use `pixel_sort`, which sorts runs of
 // any length. This shader started life as pixrupt's pixel sort and was split
 // off once it became clear the two looks are different effects.
 //
@@ -21,7 +21,7 @@
 // The slice carries the *index* of the pixel it came from, not its colour, so
 // the write-back re-reads the texel it names and colour never round-trips
 // through a packed 8-bit form. The sort permutes the slice, which is why the
-// index has to travel with the key at all - `pxlsrt` never permutes its
+// index has to travel with the key at all - `pixel_sort` never permutes its
 // scratch and so stores the bare key.
 
 struct Uniforms {

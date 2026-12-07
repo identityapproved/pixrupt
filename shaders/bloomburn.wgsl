@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// bl00mbrn — bloom/burn: highlights above a luma threshold bleed outward as a
+// bloom_burn — bloom/burn: highlights above a luma threshold bleed outward as a
 // soft glow (two rings of taps around each pixel), then the whole result is
 // pushed toward overexposure and oversaturation — a burned-in CRT look.
 // Painted through a mask, it torches just the strokes.

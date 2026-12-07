@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// h3u$hft — luminance-preserving hue rotation (SVG feColorMatrix coefficients).
+// hue_rotate — luminance-preserving hue rotation (SVG feColorMatrix coefficients).
 
 struct Uniforms {
     angle: f32,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// m0blur - directional motion blur: average N samples along a line at a given
+// motion_blur - directional motion blur: average N samples along a line at a given
 // angle. `fade` slides the smear from symmetric (a camera shake, equal weight
 // either side of the pixel) to a one-sided trail (a moving object leaving a
 // streak behind it), which is the difference between "blurry" and "moving".

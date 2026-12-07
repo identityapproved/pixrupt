@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// w4rp — radial warp: pinch or punch the image around a centre point. Fragments
+// warp — radial warp: pinch or punch the image around a centre point. Fragments
 // within `radius` of the centre are pulled toward it (strength > 0) or pushed
 // out (strength < 0), with a linear falloff to zero at the radius edge. Distance
 // is measured in image-square space (the x delta scaled by the aspect ratio) so
