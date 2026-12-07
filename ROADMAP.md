@@ -1,7 +1,7 @@
 # pixrupt Roadmap
 
-Phased plan for pixrupt beyond the v0.1 milestone (the single-effect proof in
-[`PLAN.md`](PLAN.md)). This document is the post-milestone roadmap: what ships
+Phased plan for pixrupt beyond the v0.1 milestone (the single-effect proof:
+load an image, one live WGSL effect, export). This document is the post-milestone roadmap: what ships
 in each release, in an order where the architectural pieces land *before* the
 features that need them.
 
@@ -68,7 +68,7 @@ dynamic-offset uniforms), declarative param specs driving a generated UI +
 randomize + `.pixrupt` serialization, snapshot undo/redo, the golden-image
 regression harness, the brush-mask system (generic compose pass + CPU brush +
 map effects), compute and iterative passes, and 29 effects across five
-categories. `CLAUDE.md` carries the detailed per-phase status; `CHANGELOG.md`
+categories. [`EFFECTS.md`](EFFECTS.md) lists every effect; `CHANGELOG.md`
 the tag history. The next required work is **v0.6.x** (pixel-sort performance
 and compute colour precision), which blocks v0.7.
 
@@ -165,7 +165,8 @@ merge) and adjust:
   reference tolerance. **Every pre-existing baseline for that adapter must
   come out byte-identical** -- `git status tests/` showing only the new file is
   the proof the change touched nothing else. Commit the new PNG.
-- `CLAUDE.md`: bump the effect count and extend the shipped list.
+- `EFFECTS.md`: set the effect's status to `shipped`; `README.md`: bump the
+  effect count.
 - Verify: `cargo test` (the `specs_match_uniform_layouts` test catches
   spec/struct drift), `cargo clippy`, `cargo fmt`.
 
@@ -214,27 +215,17 @@ For effects that consume the entry's brush-painted R8 texture as data (like
 ### Workflow ritual (per branch)
 
 - Cut `<type>/<area>-<slug>` from latest `main`; never commit work to `main`
-  directly (governance files excepted — see `CLAUDE.md`).
-- Append a dated section to the **top** of `REVIEW.md`: a 2-3 sentence preamble
-  at most, then one unchecked checkbox line per changed file naming the symbols
-  that changed. Keep it short and technical — rationale goes in code comments
-  and the commit message, not here (see `CLAUDE.md`).
-  **ascii punctuation only** in new entries (`--`, `<=`, `->`); the review
-  editor mangles multi-byte characters. `REVIEW.md` is append-only history —
-  never edit committed sections beyond the user checking boxes.
+  directly (governance files `LICENSE` / `CLA.md` excepted).
 - Commit with `git commit -s`, imperative subject, staged **by path**. No
   `Co-Authored-By` trailers.
-- Hand the branch to the user for review, and stop. On their go-ahead: if
-  `REVIEW.md` comes back with hundreds of changed lines, that is the
-  known editor re-encode — restore it (`git checkout -- REVIEW.md`) and
-  re-apply only the new section's `[ ]` -> `[x]` with `sed` by line range.
-  Then `git merge --no-ff` into `main`, delete the branch, re-run tests +
+- Hand the branch to the user for review, and stop. On their go-ahead,
+  `git merge --no-ff` into `main`, delete the branch, re-run tests +
   clippy on `main`.
 - The user pushes from their own terminal (the session has no ssh-agent) and
   approves any new dependency or network operation **before** it happens.
 - Phase complete = release: `chore/meta-release-v0-x` branch, `Cargo.toml`
   bump (patch = effects, minor = architecture), one-line `CHANGELOG.md`
-  entry, `CLAUDE.md` status refresh, merge, annotated tag `v0.x.0` on the
+  entry, `README.md` status refresh, merge, annotated tag `v0.x.0` on the
   merge commit.
 
 ---
