@@ -18,6 +18,7 @@ the image at source resolution or preserve the recipe as a `.pixrupt` project.
 - Live GPU preview with a reorderable, enable/disable effect stack.
 - 29 effects across channel/split, color/tone, distortion, analog, and
   halftone/dither categories, including compute pixel sort and iterative smear.
+  [`EFFECTS.md`](EFFECTS.md) lists every shipped and planned effect.
 - Generated parameter controls, per-entry randomize, a global multiplier, and
   direct canvas manipulation for drag-aware effects.
 - Per-entry brush masks with radius, hardness, flow, erase, fill, and clear;
@@ -80,9 +81,10 @@ lavapipe) is the supported path.
 
 ## Roadmap
 
-v0.6 is complete. The required next work is pixel-sort performance and compute
-colour precision before the v0.7 heightfield/3D phase. See
-[`ROADMAP.md`](ROADMAP.md) for the phased plan through v1.0 and beyond.
+v0.6 is complete. The required next work is pixel-sort performance before the
+v0.7 heightfield/3D phase; a terminal-style UI redesign with dark/light themes
+(v0.6.z) runs alongside it. See [`ROADMAP.md`](ROADMAP.md) for the phased plan
+through v1.0 and beyond.
 
 ## Contributing
 

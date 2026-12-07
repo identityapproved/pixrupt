@@ -9,10 +9,12 @@ All effect names here are generic, descriptive glitch-art terminology. pixrupt
 is its own thing — not a clone of, and not positioned against, any specific
 product.
 
-Each effect leads with its **styled id** (the label shown in the UI), followed
-by the plain name in parentheses. The styled ids are display strings only — some
-use characters like `$` that are not identifier-safe; the Rust source keeps a
-clear ascii enum (e.g. `Effect::ChannelShift`) and maps it to the styled label.
+Each effect leads with its **name** (the label shown in the UI), followed by a
+longer description in parentheses. Names are short lowercase identifiers
+(`[a-z0-9_]`, words joined by `_`, at most 12 chars); the Rust source keeps a
+clear ascii enum (e.g. `Effect::ChannelShift`) and maps it to the name. The
+full catalogue, shipped and planned, lives in [`EFFECTS.md`](EFFECTS.md);
+add an effect there when it enters a phase here.
 
 **Picking this up cold?** Read [Current state](#current-state-done) for what
 exists, then the [Implementation playbook](#implementation-playbook) — a
@@ -142,8 +144,8 @@ merge) and adjust:
   - `impl Default` with tasteful defaults — the defaults are the golden
     baseline and the first thing a user sees.
   - `EffectKind` variant + arms in: `CATEGORIES` (picker grouping), `ALL`
-    (bump the array length literal), `label()` (styled id), `subtitle()`
-    (plain name), `shader_source()` (`include_str!`), `default_effect()`,
+    (bump the array length literal), `label()` (name from `EFFECTS.md`), `subtitle()`
+    (one-line description), `shader_source()` (`include_str!`), `default_effect()`,
     `specs()`.
   - Spec table in `specs()`: a **named `const`** (`const FOO: &[ParamSpec]`)
     — a bare `&[...]` of const-fn calls does not promote to `'static`. Mark
@@ -174,7 +176,7 @@ either it is a map or compute effect (below) or the design is wrong.
 ### Recipe: add a map effect (painted texture as input)
 
 For effects that consume the entry's brush-painted R8 texture as data (like
-`w4rpm4p`'s height field) rather than as a compose mask:
+`distort`'s height field) rather than as a compose mask:
 
 - Add the kind to `EffectKind::uses_map()`. That alone routes it: the
   renderer builds its pipelines on the 4-binding `map_layout` (common three +
@@ -206,7 +208,7 @@ For effects that consume the entry's brush-painted R8 texture as data (like
   immediate own steps; param edits coalesce until pointer release
   (`history_tick` in `main.rs`). New UI that mutates the stack must go
   through `push_undo` the same way.
-- Styled ids (`bl00mbrn`) are display strings only; Rust enums, slugs, file
+- Styled ids (`bloom_burn`) are display strings only; Rust enums, slugs, file
   names, and branch names stay plain ascii.
 
 ### Workflow ritual (per branch)
@@ -246,17 +248,17 @@ the first cluster of cheap shader effects.
   output_tex, uniforms)`); the current chromatic path becomes the first impl.
   Add an effect-selection dropdown in the side panel.
 - **Effects (WGSL fragment shaders):**
-  - **`chnl$hft`** (Channel Shift) — generalize chromatic aberration to independent
+  - **`rgb_shift`** (Channel Shift) — generalize chromatic aberration to independent
     per-channel UV offsets (`r_offset`, `g_offset`, `b_offset`) with a
     channel-pairing mode (RGB / CMY / …).
-  - **`1nvrt`** (Invert) — `1.0 - rgb` (full-image; brush-masked variant arrives in
+  - **`invert`** (Invert) — `1.0 - rgb` (full-image; brush-masked variant arrives in
     v0.5).
   - **Tone adjustments** (standard luma/HSV ops):
-    - **`d3z2luma`** (Grayscale) — desaturate to luma.
-    - **`h3u$hft`** (Hue rotate) — rotate hue around the color wheel.
-    - **`s4tr8`** (Saturation) — scale chroma.
-    - **`br1ghtns`** (Brightness) — additive/multiplicative luma.
-    - **`cntrst`** (Contrast) — expand/compress around mid-gray.
+    - **`grayscale`** (Grayscale) — desaturate to luma.
+    - **`hue_rotate`** (Hue rotate) — rotate hue around the color wheel.
+    - **`saturation`** (Saturation) — scale chroma.
+    - **`brightness`** (Brightness) — additive/multiplicative luma.
+    - **`contrast`** (Contrast) — expand/compress around mid-gray.
 
 ## v0.3 — Distortion & displacement — **SHIPPED**
 
@@ -266,16 +268,16 @@ the first cluster of cheap shader effects.
   `#[repr(C)]` struct + one WGSL file + register), so adding an effect is
   mechanical.
 - **Effects:**
-  - **`w4v3`** (Wave / Sine Distortion) — `uv.x += sin(uv.y * freq + phase) *
+  - **`wave`** (Wave / Sine Distortion) — `uv.x += sin(uv.y * freq + phase) *
     amplitude`; axis-selectable.
-  - **`blkdsp`** (Block Displace) — quantize UV to a block grid, hash each block,
+  - **`block_shift`** (Block Displace) — quantize UV to a block grid, hash each block,
     offset by `hash * displacement`. Uniforms: block size, displacement, seed.
-  - **`pxl8`** (Pixelate) — `uv = floor(uv * n) / n`. Full-frame now; brush variant
+  - **`pixelate`** (Pixelate) — `uv = floor(uv * n) / n`. Full-frame now; brush variant
     in v0.5.
-  - **`palm0$`** (Palette Quantize / Mosaic) — pixelate with a configurable color
+  - **`posterize`** (Palette Quantize / Mosaic) — pixelate with a configurable color
     count and optional grain/diffuse pre-pass.
-  - **`mrr`** (Mirror / Reflect) — UV reflection across a configurable line.
-  - **`w4rp`** (Warp) — radial-falloff UV displacement at a clicked point
+  - **`mirror`** (Mirror / Reflect) — UV reflection across a configurable line.
+  - **`warp`** (Warp) — radial-falloff UV displacement at a clicked point
     (brush-driven accumulation in v0.5).
 
 ## v0.3.x — Golden-image harness + toolchain pin — **SHIPPED**
@@ -321,14 +323,14 @@ checkable claim.
     param_change)`; snapshots of the (small, `Copy`) stack, not textures;
     param changes coalesce per pointer-drag so a slider sweep is one step.
     - DONE: reset became the stack panel's `clear` button — clears the whole
-      chain and is itself undoable (the old single-effect `r3$3t` TODO).
+      chain and is itself undoable (the old single-effect `reset` TODO).
   - **Project file** — `.pixrupt` = versioned JSON (image path/hash + ordered
     effect list + uniforms + canvas size).
 - **Effects — SHIPPED EARLY** (landed as single-pass effects before the stack):
-  **`crt`** (Scanlines / CRT), **`hlft`** (Halftone — Bayer + dot-screen),
-  **`dthr`** (Dither — ordered Bayer; error-diffusion is serial and stays
+  **`crt`** (Scanlines / CRT), **`halftone`** (Halftone — Bayer + dot-screen),
+  **`dither`** (Dither — ordered Bayer; error-diffusion is serial and stays
   unshipped until it can be a compute pass, see v0.6),
-  **`thrsh`** (Threshold — 1-bit luma cut). Remaining v0.4 work is the
+  **`threshold`** (Threshold — 1-bit luma cut). Remaining v0.4 work is the
   stack / undo / project-file architecture itself.
 
 ## v0.5 — Brush-mask system + painted effects — **SHIPPED**
@@ -338,14 +340,14 @@ checkable claim.
 - **Architecture:** an `R8` mask texture per effect, painted via mouse drag;
   brush settings (radius, hardness, flow, additive vs clamped accumulation);
   each stack entry gets an optional mask the shader multiplies against.
-- **Effects:** **`bl00mbrn`** (Bloom/Burn — mask-driven saturation + bloom),
-  accumulated **`w4rp`** (Warp — "warp map" texture), **`sl1c3rpt`** (Slice Repeat —
-  sample a 1-D slice and stretch along the drag vector), painted **`1nvrt`** /
-  **`chnl$hft`**.
+- **Effects:** **`bloom_burn`** (Bloom/Burn — mask-driven saturation + bloom),
+  accumulated **`distort`** (Warp map — painted "warp map" texture), **`slice_repeat`** (Slice Repeat —
+  sample a 1-D slice and stretch along the drag vector), painted **`invert`** /
+  **`rgb_shift`**.
 - **As built:** masking became a generic compose pass (`shaders/mask_mix.wgsl`,
   `out = mix(prev, effected, mask)`) instead of per-shader mask code, so
-  *every* effect is maskable with zero WGSL changes — "painted `1nvrt` /
-  `chnl$hft`" fell out for free. The accumulated warp shipped as **`w4rpm4p`**:
+  *every* effect is maskable with zero WGSL changes — "painted `invert` /
+  `rgb_shift`" fell out for free. The accumulated warp shipped as **`distort`**:
   the painted texture consumed as a height field via the map-effect path
   (`EffectKind::uses_map()`), displacing UVs along the paint's gradient.
   Brush engine is CPU-side (`src/brush.rs`), masks capped at 1024 long edge.
@@ -384,7 +386,7 @@ checkable claim.
     shader, or the intermediates move to linear with the conversion at the
     final resample. Decide this **on the architecture branch** — it is the one
     thing that can silently shift every existing golden.
-  - **`pxlsrt` shape:** one invocation per row (or column), looping the row
+  - **`pixel_sort` shape:** one invocation per row (or column), looping the row
     serially — dispatch `height / 64` workgroups of 64. Runs are
     threshold-bounded and short, so an insertion sort per run is fine; no
     bitonic machinery. Sorting in place needs the row readable and writable,
@@ -395,34 +397,34 @@ checkable claim.
 - **Suggested branch order:** `refactor/renderer-compute-stage` (the hook
   alone, `is_compute()` false for every kind, all goldens byte-identical — a
   no-op change the harness can prove, including the sRGB decision above) ->
-  `feat/effects-pixel-sort` (`pxlsrt`, first compute effect) -> one branch per
-  fragment effect below. `m0sh` / `chnlsmr` additionally want an effect to run
+  `feat/effects-pixel-sort` (`pixel_sort`, first compute effect) -> one branch per
+  fragment effect below. `smear` / `rgb_smear` additionally want an effect to run
   its own pipeline N times; if so, land that as a small
   `refactor/renderer-iterative-passes` branch (an `Effect::passes()` count the
   stack loop honours) before the effects that need it. *Landed* alongside
-  `m0sh`/`chnlsmr`: the count reads from the instance uniforms so it is a
+  `smear`/`rgb_smear`: the count reads from the instance uniforms so it is a
   slider, clamped to `renderer::MAX_PASSES`.
 - **Effects:**
-  - **`pxlsrt`** (Pixel Sort) (compute) — find runs of pixels above/below a
+  - **`pixel_sort`** (Pixel Sort) (compute) — find runs of pixels above/below a
     brightness/saturation/hue threshold, sort each run by a chosen key.
     Threshold modes: by light, dark, bright-run, dark-run. Uniforms:
     direction, key, threshold, min/max run length. **Shipped with a known
     performance problem — see v0.6.x below; it must be optimized before v0.7.**
-  - **`t4p3`** (Analog Tape) — composite shader: chroma bleed (blur Cb/Cr
+  - **`tape`** (Analog Tape) — composite shader: chroma bleed (blur Cb/Cr
     horizontally), horizontal jitter, a head-switch tear band, fixed tape grain.
-  - **`m0sh`** (Directional Smear) — iterative ping-pong; `current = mix(previous,
+  - **`smear`** (Directional Smear) — iterative ping-pong; `current = mix(previous,
     current, decay)` displaced along a chosen direction; optional fade-to-gray
     variant.
-  - **`chnlsmr`** (Channel Smear) — directional smear per channel, no gray fade.
-  - **`1ntrf3rns`** (Moiré) — frequency-grid interference (`cos(uv.x*fx) *
+  - **`rgb_smear`** (Channel Smear) — directional smear per channel, no gray fade.
+  - **`moire`** (Moiré) — frequency-grid interference (`cos(uv.x*fx) *
     cos(uv.y*fy)`) mixed with the source.
-  - **`gr41n`** (Grain) — seeded hash noise blended over the image. Uniforms:
+  - **`grain`** (Grain) — seeded hash noise blended over the image. Uniforms:
     amount, size (1-px vs clumpy), monochrome vs per-channel, blend mode
     (overlay / soft-light / add), seed.
-  - **`m0blur`** (Motion Blur) — directional N-sample line blur along an
+  - **`motion_blur`** (Motion Blur) — directional N-sample line blur along an
     angle. Uniforms: angle, distance, optional asymmetric fade (trail).
 
-## v0.6.x — `pxlsrt` optimization — **REQUIRED, blocks v0.7**
+## v0.6.x — `pixel_sort` optimization — **REQUIRED, blocks v0.7**
 
 **Goal:** make pixel sort usable on modest hardware. As shipped it stalls the
 whole app on a low-power laptop (the dev machine, on software Vulkan), which
@@ -501,8 +503,8 @@ so the same run is processed `run_len` times over.
   key) and re-loading the texel at scatter time, rather than widening it.
   Affects every compute effect, not just the sorts.
   *Landed:* `STORE_FORMAT` is `Rgba16Float`, and neither sort packs colour any
-  more. `m1cr0srt` stores (source index, key) as sketched, because it permutes
-  its slice in place and the index has to travel with the key; `pxlsrt` never
+  more. `micro_sort` stores (source index, key) as sketched, because it permutes
+  its slice in place and the index has to travel with the key; `pixel_sort` never
   permutes — its scatter reads the slice in source order, so slot `k` always
   describes pixel `k` — and its scratch drops to a bare `u32` key.
   `COMPUTE_SCRATCH_STRIDE` stays at 8, sized for the wider of the two.
@@ -510,7 +512,7 @@ so the same run is processed `run_len` times over.
   its input exactly: worst delta 0/255 and no pixel off at all, against 6/255
   and 34403 of 65536 pixels off before, pinned by
   `compute_passthrough_preserves_colour`. Cost is ~8% throughput (37.3ms ->
-  40.4ms for `pxlsrt` at 1920x1080 on an RX 580) and doubled store/cache
+  40.4ms for `pixel_sort` at 1920x1080 on an RX 580) and doubled store/cache
   texture memory. The seven compute goldens moved by exactly the quantization
   being removed — bisected: with the new scratch scheme and the old 8-bit
   store every baseline still passed, so the sort permutation is bit-identical
@@ -525,7 +527,7 @@ so the same run is processed `run_len` times over.
 tolerance. Land the algorithmic fix and the caching as separate branches, each
 with the baselines unchanged.
 
-## v0.6.y — `t4p3` tear shape — open, not blocking
+## v0.6.y — `tape` tear shape — open, not blocking
 
 **User feedback (2026-07-30, deferred to the next machine):** the *number* and
 placement of tracking tears is right, but the tear itself does not look right.
@@ -562,6 +564,41 @@ see the shader header. Any rework here applies to the tracking tears only.
 Goldens `tape.png` and `tape_even_tears.png` will need regenerating; check them
 visually, since the whole point of the change is that the old look was wrong.
 
+## v0.6.z -- UI redesign (terminal look, dark/light) -- open, not blocking
+
+**Goal:** a keyboard-first, terminal-styled interface. Adapted from two
+reference lo-fi effect apps researched in December 2026 (patterns, not their
+look or names: pixrupt keeps its own palette and font choice). Every item is
+egui and app state only -- no renderer change, goldens untouched -- so this
+phase runs alongside v0.6.x and blocks nothing. One `ui` branch per item;
+kittest UI tests follow each change.
+
+- **`feat/ui-theme`** -- new `src/theme.rs`: one bundled OFL monospace font via
+  `egui::FontDefinitions`; **dark and light** `Visuals` (dark: near-black
+  ground, off-white text, one loud accent; light: the inverse, same accent).
+  Top-bar toggle; the default follows the system through egui's theme
+  preference. First step: take screenshots of both reference apps -- their
+  fonts and exact colours could not be scraped -- then fix font and palette.
+- **`feat/ui-panel-chrome`** -- panel headers `/effects`, `/stack`, `/params`,
+  `/history`, each with an `[x]` close; effect rows render as text toggles,
+  `[ ] name` inactive and `[*] name` active; a `new` badge on effects added in
+  the current minor version.
+- **`feat/ui-param-rows`** -- rows read `label value+unit`: a unit field on
+  `ParamSpec` (`px`, `%`, `x` multiplier, none). Drag to scrub, or type a value
+  past the slider's soft range; cost knobs (iterations, samples, `max_run`)
+  stay hard-clamped in the shader, per the v0.6.x lesson. Colours render as
+  `#hex` inline once v0.8's colour param kind exists.
+- **`feat/ui-history-panel`** -- `/history` lists the existing snapshot stack
+  (`history_tick` in `main.rs`): click an entry to jump, pin and name one; the
+  live head shows as `draft`. Session-only, like masks (outside `.pixrupt` v1).
+- **`feat/ui-before-after`** -- a `[ ] show effect` toggle plus a hold key that
+  renders the source with the stack bypassed. No stack mutation, no undo step.
+- **`feat/ui-keyboard-hints`** -- Ctrl+O load and Ctrl+S export, with key-cap
+  hints printed on the buttons; the empty canvas shows the flow line
+  `load image -> stack effects -> export`.
+- **`feat/ui-category-grouping`** -- moved here from v0.9: picker grouped by
+  category with an alphabetical toggle.
+
 ## v0.7 — Pseudo-3D heightfield family
 
 **Goal:** the visually distinctive 3D effects.
@@ -579,9 +616,9 @@ visually, since the whole point of the change is that the old look was wrong.
   driven through the existing `CanvasDrag` trait; a 3D entry still reads its
   input intermediate and writes the next one, so it composes with the stack
   and with masks like anything else.
-- **Effects:** **`zmap`** (heightfield 3D) — a shared vertex+fragment shader pair
-  parameterized by render mode (**`lnz`** lines / **`grd`** mesh-grid / **`d0tz`**
-  point-cloud / **`sld`** solid-extrusion); the image is a
+- **Effects:** **`heightfield`** (heightfield 3D) — a shared vertex+fragment shader pair
+  parameterized by render mode (**`lines`** lines / **`grid`** mesh-grid / **`dots`**
+  point-cloud / **`solid`** solid-extrusion); the image is a
   luminance height-map over a tessellated quad; color by source, a chosen
   foreground color, or a spectral LUT. Orbit + zoom camera via drag. Optional
   transparent extrusion.
@@ -592,12 +629,12 @@ visually, since the whole point of the change is that the old look was wrong.
 
 - **Two prerequisites to land first, each its own small branch:**
   - **A colour param kind.** `ParamKind` has no `Color` variant yet, and
-    `lut` / `hlft` upgrades / `d$trss` all need one. It has to stay f32-slot
+    `gradient_map` / `halftone` upgrades / `distress` all need one. It has to stay f32-slot
     addressed (three or four consecutive slots), keep `.pixrupt`
     round-tripping through spec keys, and pick a sane randomize behaviour.
     Do it as `refactor/effects-color-param` with an existing effect converted
     as the proof, not inside a new effect's branch.
-  - **A blank-canvas source.** `c4m0` is the first **generator** — it needs no
+  - **A blank-canvas source.** `camo` is the first **generator** — it needs no
     input image, so `main.rs` needs a "new canvas" option (size + fill colour)
     alongside image load, and the golden harness needs a case for it. Until
     that lands, generators cannot ship.
@@ -607,7 +644,7 @@ visually, since the whole point of the change is that the old look was wrong.
   10px pixel blocks, a gradient map, a remap that leaves only palette colours,
   and an RGB PNG for GRUB. Items below are marked *(exact-palette)*; the colour
   param kind gates the ones that take colours.
-  - **Pixel-unit grid cells** *(exact-palette)* -- `pxl8`, `palm0$` and `dthr`
+  - **Pixel-unit grid cells** *(exact-palette)* -- `pixelate`, `posterize` and `dither`
     size cells in UV (`floor(uv * n)`), so cells are rectangular on non-square
     images. Add a cell-size-in-pixels mode (square cells, any aspect) next to
     the existing cell count. Shared helper, one branch
@@ -635,70 +672,108 @@ visually, since the whole point of the change is that the old look was wrong.
     still parses. Fits v0.10's "valid-invalid file" theme; can ship there if
     it outgrows this branch.
 - **Effects:**
-  - **`lut`** (Gradient Map) — luma-indexed 1-D LUT; two-color custom + preset
+  - **`gradient_map`** (Gradient Map) — luma-indexed 1-D LUT; two-color custom + preset
     gradients (incl. **chrome / gold / steel** multi-stop ramps — the classic
-    airbrush-metal look, pairs with `txt` in v0.9); optional grain pre-pass.
+    airbrush-metal look, pairs with `text` in v0.9); optional grain pre-pass.
     *(exact-palette)* Custom ramps must take N user stops (at least 8, hex
     entry), not just two colours, with an option to snap to the stops instead
     of interpolating between them.
-  - **Palette remap** *(exact-palette; id TBD in `NAMING.md`)* -- snap every
+  - **Palette remap** `palette_map` *(exact-palette)* -- snap every
     pixel to the nearest colour of a user list (hex entry, up to 16 slots),
     distance in linear RGB or OKLab; optional ordered dither between the two
-    nearest entries. Unlike `palm0$` (evenly spaced levels per channel), the
+    nearest entries. Unlike `posterize` (evenly spaced levels per channel), the
     output holds only the listed colours. Palette saved in `.pixrupt` via
     spec keys.
-  - **Channel key** *(exact-palette; id TBD)* -- grayscale mask from channel
+  - **Channel key** `channel_key` *(exact-palette)* -- grayscale mask from channel
     arithmetic, `clamp((a*R + b*G + c*B + offset) * gain)`, e.g.
-    `(B - G) * 3` to pull a violet logo off white. Feeds `lut` / palette
+    `(B - G) * 3` to pull a violet logo off white. Feeds `gradient_map` / palette
     remap downstream; output as luma, or into the entry's mask texture.
-  - **Gaussian blur** *(exact-palette; id TBD)* -- separable two-pass blur,
-    radius slider. Pre-pass for keys and masks (`m0blur` is directional only).
-  - **`sbpx`** (Subpixel Grid) — sample the source at sub-pixel offsets weighted by
+  - **Gaussian blur** `blur` *(exact-palette)* -- separable two-pass blur,
+    radius slider. Pre-pass for keys and masks (`motion_blur` is directional only).
+  - **`subpixel`** (Subpixel Grid) — sample the source at sub-pixel offsets weighted by
     an RGB-stripe / triad mask; multiple stripe modes.
-  - **`outln`** (Edge Detect) — Sobel/Scharr; colorize by edge angle or a single
+  - **`edge`** (Edge Detect) — Sobel/Scharr; colorize by edge angle or a single
     color; invert toggle.
-  - **`fl00d`** (Flood Gradient Fill) (compute, iterative) — click to seed,
+  - **`flood_fill`** (Flood Gradient Fill) (compute, iterative) — click to seed,
     tolerance slider, replace the region with a vertical two-color gradient.
     The region grows by ping-ponging a dilation pass until it stops changing
     (bounded iteration count), rather than a CPU queue walk.
-  - **`h3u$hft`** (Hue Rotate) — slider-driven HSV rotation.
-  - **`prsm`** (Reflective Polygon Overlay) — draggable/resizable polygon that
+  - **`hue_rotate`** (Hue Rotate) — slider-driven HSV rotation.
+  - **`prism`** (Reflective Polygon Overlay) — draggable/resizable polygon that
     samples the image with a slight normal-map warp; background darken/solid-fill
     outside it.
 - **Print & texture pack:**
-  - **`3r0d3`** (Erosion / Dilation) — morphological min/max filter, the
+  - **`erosion`** (Erosion / Dilation) — morphological min/max filter, the
     "distressed stamp" primitive. Uniforms: radius, iterations (multi-pass via
     the v0.4 ping-pong), erode vs dilate mode, optional pre-threshold for the
     eaten-away print look.
-  - **`$k3tch`** (Sketch) — pencil-sketch: grayscale + inverted-blur
+  - **`sketch`** (Sketch) — pencil-sketch: grayscale + inverted-blur
     color-dodge blend, optional edge-pass mix. Uniforms: detail, line weight,
     invert (chalk vs pencil).
-  - **`hlft` upgrades** — extend the shipped halftone: screen angle, element
+  - **`halftone` upgrades** — extend the shipped halftone: screen angle, element
     shape (dot / line / square), grid (square / hex), foreground/background
     colors, invert.
-  - **`c4m0`** (Camouflage / Pattern generator) — multi-octave value noise
+  - **`camo`** (Camouflage / Pattern generator) — multi-octave value noise
     posterized into 3–5 palette bands. Uniforms: scale, octaves, palette
     (woodland / desert / urban / custom), softness, seed. First **generator**
     effect: works with *no* source image — requires a "new canvas" source
     option (blank canvas at a chosen size) alongside image load.
-  - **`d$trss`** (Distress) — procedural grunge/scratch mask (seeded noise),
+  - **`distress`** (Distress) — procedural grunge/scratch mask (seeded noise),
     applied as overlay or alpha punch-out (the vintage-tee print effect).
     Uniforms: texture preset, intensity, scale, mode, seed.
+- **Reference-research additions** (December 2026; see `EFFECTS.md`). Same
+  rules as the rest of v0.8: colour-taking effects wait for the colour param
+  kind, mask-following ones use the existing per-entry mask.
+  - **`adjust`** -- exposure, gamma, black point, white point, levels. Covers
+    the "shared preprocessing" idea without new machinery: put `adjust`,
+    `blur` and `grain` first in the stack.
+  - **`recolor`** -- targeted colour replace: pick a colour, tolerance,
+    replacement colour.
+  - **`bevel`** -- relief lit from the luma gradient: depth, light angle,
+    threshold. **`metallic`** builds on it: bevel + chrome `gradient_map` ramp +
+    seeded scratches and patina, light angle.
+  - Print failures: **`powder`** (clumps, dust, radial spray, haze),
+    **`haze`** (photocopy toner: blurred tone, smoky haze, chaotic stipple),
+    **`speckle`**, **`receipt`** (thermal ghosting, streaks, faded bands),
+    **`carbon_copy`** (offset ghost print). All seeded.
+  - Geometry: **`mix_mingle`** (irregular grid, swap similar-size pieces, warp
+    each into its new cell), **`fckd_grid`** (jittered broken-grid
+    displacement), **`displace`** (dot-grid displacement), **`duplicator`**
+    (offset copies), **`transform`** (rotate, mirror-copy, radial copy,
+    infinite mirror).
+  - Screens: **`stippling`** (square cells on a regular or Benday grid: angle,
+    X/Y squares, min/max width), **`gradients`** (blocky stepped gradients,
+    rect or ellipse cells).
+  - Merged upgrades to shipped/planned effects: **`halftone`** (regular /
+    Benday grid, min/max dot, corner radius, step, noise, paper colour -- on
+    top of the upgrades above); **`crt`** (monitor / TV / LCD type, barrel
+    distortion, glow, bloom modes, R/B convergence offsets); **`dither`**
+    (Floyd-Steinberg / Atkinson as a serial compute pass -- cost like
+    `pixel_sort`, so it relies on the compute cache -- Bayer, a bundled
+    blue-noise tile, random, colour mode); **`gradient_map`** (map by luma,
+    hue or saturation, repetitions, posterize + noise); **`camo`** (woodland,
+    tiger stripe, splinter, digital, flecktarn, dazzle; misprint, wear,
+    relief; pattern follows the mask).
 
 ## v0.9 — Text + collage + frames + preset library
 
 **Goal:** finish the composition surface.
 
-- **Features:** **`txt`** — multi-line, multi-font text overlay (bundled
-  CRT/pixel/monospace fonts) with color/size/position/rotation; **`c0mp`** —
+- **Features:** **`text`** — multi-line, multi-font text overlay (bundled
+  CRT/pixel/monospace fonts) with color/size/position/rotation; **`collage`** —
   second-image layer (collage) with blend mode, opacity, and chroma-key removal;
-  **`frm`** — frame mode (pipeline output as a frame around a second image);
-  *(exact-palette)* `c0mp` layer **crop + pixel offset** (place a crop of an
+  **`frame`** — frame mode (pipeline output as a frame around a second image);
+  *(exact-palette)* `collage` layer **crop + pixel offset** (place a crop of an
   image at x,y on a blank canvas) and a **solid rectangle** shape (fill colour,
   pixel rect) for laying out panels;
-  bundled `.pixrupt` preset library; UI grouping
-  of effects by category (Channel / Distortion / Analog / 3D / Color /
-  Halftone-Dither / Painted), with an alphabetical toggle.
+  bundled `.pixrupt` preset library. (Category grouping moved to v0.6.z.)
+- **Texture input** (prerequisite, lands with `collage`'s second-image
+  loading): generalize the 4-binding `map_layout` path
+  (`EffectKind::uses_map()`) so an entry's map can be a loaded image, not only
+  its painted mask. Unlocks `distort` driven by an image displacement map,
+  **`patterns`** (geometric or user tile images in threshold cells), and user
+  dot textures for `scatter` (v0.13). The image path is stored in `.pixrupt`
+  next to the source reference.
 
 ## v0.10 — Data-corruption family (the one CPU phase, intentionally late)
 
@@ -718,27 +793,32 @@ like `brush.rs`.
 
 - **Effects (all CPU; cache the encode/decode round-trip and debounce on a
   worker thread):**
-  - **`jpgx`** (JPEG corruption) — re-encode the canvas, bit-flip/byte-shift random
+  - **`jpeg_glitch`** (JPEG corruption) — re-encode the canvas, bit-flip/byte-shift random
     non-header bytes (respect segment markers to keep a "valid-invalid" file),
     decode back. Presets: block bleed, chroma smear, macroblock drift.
-  - **`pngx`** (PNG stream corruption) — re-encode, swap filter bytes on random
+  - **`png_glitch`** (PNG stream corruption) — re-encode, swap filter bytes on random
     scanlines, optionally truncate IDAT, decode back (long horizontal streaks).
-  - **`bytbnd`** (Raw Byte Bend) — run the raw image bytes through small built-in
+  - **`byte_bend`** (Raw Byte Bend) — run the raw image bytes through small built-in
     DSP (echo, low-pass, reverb) and write back — the real "audio-tool on a
     bitmap" technique.
-  - **`4sc11`** (ASCII Mosaic) — downscale to character cells, pick a glyph per cell
+  - **`ascii`** (ASCII Mosaic) — downscale to character cells, pick a glyph per cell
     by luma, render with a bundled monospace font.
-  - **`3moj`** (Emoji Mosaic) — same, using a precomputed emoji-color lookup table.
+  - **`emoji`** (Emoji Mosaic) — same, using a precomputed emoji-color lookup table.
+  - `ascii` upgrades: character-set choice, columns/rows, optional borders,
+    and copy-as-text export to the clipboard.
+  - **`madness`** -- overlapping, rotated clouds of ASCII glyphs; **`nasdaq`**
+    -- dense stock-ticker typographic texture. Both share `ascii`'s glyph
+    rendering.
 
 ## v0.11 — Aesthetic preset packs
 
 **Goal:** one-click finishing looks, mostly compositions of earlier effects.
 
-- **Effects/presets:** refined **`thrsh`** (Threshold — adjustable colors + soft
-  variant); **`n1ghtv1$`** (night-vision — green tint + highlight bloom + lifted
-  blacks + scanlines + grain); **`l0fi`** (grunge/lo-fi — heavy grain, blown
+- **Effects/presets:** refined **`threshold`** (Threshold — adjustable colors + soft
+  variant); **`night_vision`** (night-vision — green tint + highlight bloom + lifted
+  blacks + scanlines + grain); **`lofi`** (grunge/lo-fi — heavy grain, blown
   highlights, crushed blacks, NTSC chroma bleed, occasional tear, desaturated
-  palette); **`v4por`** (cyberpunk / vaporwave — gradient map + chromatic
+  palette); **`vaporwave`** (cyberpunk / vaporwave — gradient map + chromatic
   aberration + scanlines). Shipped as `.pixrupt` presets.
 
 ## v0.12 — Fractal pack (image-driven fractals)
@@ -758,8 +838,8 @@ image. Escape-time colouring (iteration count -> palette) is the fallback for
 the parts of the plane that never escape, not the main event.
 
 - **Architecture notes (small, but decide them before writing shaders):**
-  - **Iteration count is a cost knob**, exactly like `m0blur`'s `samples` and
-    `pxlsrt`'s `max_run`: it is a per-pixel loop, so expose it as a parameter
+  - **Iteration count is a cost knob**, exactly like `motion_blur`'s `samples` and
+    `pixel_sort`'s `max_run`: it is a per-pixel loop, so expose it as a parameter
     and **hard-clamp it in the shader** so no slider position can hang the GPU.
     That lesson is already paid for once — see v0.6.x.
   - **f32 limits zoom to about 1e5** before the plane visibly quantizes into
@@ -767,12 +847,12 @@ the parts of the plane that never escape, not the main event.
     its own. Clamp the zoom slider to the honest range and document why rather
     than shipping mush at the far end.
   - Escape-time effects at high iteration counts cost the same order as
-    `pxlsrt`, so they benefit directly from v0.6.x's cache-and-recompute-on-
+    `pixel_sort`, so they benefit directly from v0.6.x's cache-and-recompute-on-
     release item. Land that first if it has not already happened.
   - Masking, stacking, drag and `.pixrupt` all come for free. A new `fractal`
     category joins `CATEGORIES`.
 - **Effects:**
-  - **`m4ndl`** (Escape-time, image-trapped) — one shader covering the escape-time
+  - **`escape_time`** (Escape-time, image-trapped) — one shader covering the escape-time
     family through a `formula` choice: Mandelbrot, Julia, Burning Ship,
     Tricorn. A `trap` choice picks which point of the orbit becomes the sample
     coordinate: nearest approach to the origin (the classic orbit trap, gives
@@ -781,30 +861,57 @@ the parts of the plane that never escape, not the main event.
     which is the single most satisfying direct-manipulation in the whole app,
     so it should be in from the start. Uniforms: formula, trap, centre x/y,
     zoom, `c` real/imag, iterations, escape radius, sample scale.
-  - **`kifs`** (Kaleidoscopic IFS) — fold UV space N times: translate, rotate,
+  - **`kaleidoscope`** (Kaleidoscopic IFS) — fold UV space N times: translate, rotate,
     `abs()`, scale. Sampling the source through the folded coordinate turns any
     photo into Koch-like or kaleidoscopic self-similar tiling; it is the
     cheapest effect here (a handful of ops per iteration, no escape test) and
     the most reliably good-looking on arbitrary input. Uniforms: iterations,
     rotation per step, scale per step, fold offset x/y, mirror mode.
-  - **`dr0st3`** (Droste) — logarithmic-spiral self-similarity: the image
+  - **`droste`** (Droste) — logarithmic-spiral self-similarity: the image
     recurses into itself, the way a picture containing its own frame does. A
     conformal `log`/`exp` map with periodicity set by the zoom ratio and a
     twist for the spiral strands. The most photo-friendly effect of the pack —
     it reads as a deliberate composition rather than a filter. Uniforms: inner
     and outer radius, strands, twist, repeats, centre.
-  - **`m3ngr`** (Recursive subdivision) — Cantor / Sierpinski-family recursion
+  - **`menger`** (Recursive subdivision) — Cantor / Sierpinski-family recursion
     on UV: subdivide into an N x N grid, keep or drop cells by a pattern, recurse
     into the survivors. Sample the source at the deepest surviving level, or use
     the survivor set as an alpha punch-out over the image. Uniforms: levels,
     subdivision (2/3/4), pattern (carpet / dust / triangle), mode (sample vs
     punch), gap softness.
-  - **`n3wtn`** (Newton basins) — Newton's method on `z^n - 1` (degree as a
+  - **`newton`** (Newton basins) — Newton's method on `z^n - 1` (degree as a
     parameter): the basin a pixel converges to picks a hue rotation or palette
     entry, while the converged point samples the image. Produces the smooth
     interlocking petal boundaries that look nothing like escape-time fractals,
-    so it earns its place beside `m4ndl`. Uniforms: degree, iterations,
+    so it earns its place beside `escape_time`. Uniforms: degree, iterations,
     relaxation, basin colouring, sample scale.
+
+## v0.13 -- Shape-growth pack
+
+**Goal:** effects that treat the image as a *shape* and grow structure around
+or along it, rather than filtering its pixels -- the reference apps' biggest
+family. Placed after v0.12 because it wants `text` (v0.9) as a shape source
+and the colour param kind (v0.8).
+
+- **Architecture (land first, own branches, goldens unchanged):**
+  - **Shape source** -- per entry: threshold or `channel_key` of the entry's
+    input, the painted mask, or the output of a `text` entry. A binary/soft
+    R8 texture, reusing the mask plumbing.
+  - **Distance-field prepass** -- jump flood (log2(n) compute passes) from the
+    shape edge, cached like any compute result; every effect here reads it.
+  - Growth simulations (branching, cracking, settling) are iterative compute
+    with **bounded, shader-clamped** iteration counts and explicit seeds, and
+    reuse the v0.6.x cache-and-recompute-on-release. New `shape` category.
+- **Effects:** `aura` (rings, bands, swollen silhouette, blocks; tight and
+  wide layers), `glitchy`, `fingerprint`, `beads`, `ants`, `lattice`,
+  `airbrush`, `vessel`, `lightning`, `webbing`, `spikes` (per connected
+  component), `root_rot`, `hyphae` (branching, looping cords, rootlets,
+  spores), `strata`, `bones`, `mud`, `noodles`, `crack`; stroke/fibre family
+  on a flow field: `comb`, `bristle`, `hairy`, `scribble`, `terrain`,
+  `wire_net`; plus `acoustic` (Chladni standing waves, nodal or driven plate
+  with settling sand), `automata` (cellular automata: classic and
+  larger-than-life, survive/birth bounds), and `scatter` (dots with Lloyd
+  relaxation via jump-flood Voronoi). One-line descriptions in `EFFECTS.md`.
 
 ## v1.0 — Polish + packaging
 
@@ -819,6 +926,9 @@ the parts of the plane that never escape, not the main event.
   pixrupt` + `--help`.
 - **Project files:** `.pixrupt` schema v1 finalized and documented; import a
   still from `.pixrupt`; export at any resolution as PNG / JPEG / WebP / TIFF.
+- **SVG export** for shape-based effects (`halftone`, `stippling`, `dither`,
+  `edge`, `scatter`): geometry derived on the CPU from a readback at export
+  time, like PNG encoding -- never part of the effect chain.
 
 ---
 
@@ -844,14 +954,18 @@ v0.1 .. v0.3 (effect trait, channel/color, distortion)            SHIPPED
          └── v0.4 (PIPELINE + UNDO + PARAM SPECS + PROJECT FILE)  SHIPPED
                ├── v0.5 (brush mask + map effects)                SHIPPED
                │     └── v0.6 (pixel sort + analog pack)  ← next  [compute-pass support]
-               │           ├── v0.6.x (pxlsrt OPTIMIZATION)  ← required before v0.7
-               │           ├── v0.6.y (t4p3 tear shape)  ← open, not blocking
+               │           ├── v0.6.x (pixel_sort OPTIMIZATION)  ← required before v0.7
+               │           ├── v0.6.y (tape tear shape)  ← open, not blocking
+               │           ├── v0.6.z (UI redesign, dark/light)  ← open, not blocking
                │           └── v0.10 (byte corruption + ASCII) [CPU stage - codecs only]
                ├── v0.7 (3D heightfield) [depth buffer + non-fullscreen vertex stage]
                ├── v0.8 (gradient / subpixel / edges / fill + print & texture pack)
                │         [colour param kind + blank-canvas source]
                │         └── v0.12 (fractal pack) [no new architecture]
+               │               └── v0.13 (shape-growth pack)
+               │                     [shape source + distance-field prepass]
                └── v0.9 (text + collage + presets) [needs v0.7, v0.8]
+                           [texture input: loaded image as a map]
                            └── v0.11 (aesthetic packs)
                                  └── v1.0 (polish + packaging)
 ```
@@ -878,3 +992,5 @@ per-effect branches have stayed mechanical.
   v2.x add-on, never a headline feature.
 - **Cloud sync / online preset sharing / social.** Local-first by design.
 - **Subscription / paywall.** pixrupt is GPL-3.0-or-later and free.
+- **Animation modes.** The reference apps' image-to-loop modes (orbiting
+  textured planes, card stacks) and video input fall under the video rule.
