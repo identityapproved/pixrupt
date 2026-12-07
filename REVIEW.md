@@ -6,6 +6,15 @@ Check a box once you have reviewed that file: `[ ]` unreviewed, `[x]` reviewed.
 The boxes are informational only ""- there is no push guard. Each item links to
 the file, so `gf` (or your markdown link-follow) jumps straight to it.
 
+## 2026-12-07 -- effect catalogue, plain names, v0.6.z/v0.13 roadmap (branch `docs/meta-effects-catalogue`)
+
+Leet ids dropped for every effect in favour of short `[a-z0-9_]` names (<=12 chars); the code labels still show the old ids until the follow-up branch `refactor/ui-plain-effect-names`. New effects come from external research on two reference lo-fi apps; same-name overlaps were merged as upgrades.
+
+- [ ] [`EFFECTS.md`](EFFECTS.md) -- `git mv NAMING.md EFFECTS.md`, rewritten from the id worksheet to a catalogue: 104 names in 12 category tables (`| name | phase | status | description |`), status `shipped` / `planned` / `upgrade`.
+- [ ] [`ROADMAP.md`](ROADMAP.md) -- naming paragraph rewritten (names + link to `EFFECTS.md`); 95 leet ids -> names (incl. `w4rpm4p` -> `distort`, `lut` -> `gradient_map`, `zmap` modes -> `lines`/`grid`/`dots`/`solid`); id TBD -> `palette_map`, `channel_key`, `blur`; added v0.6.z (7 `feat/ui-*` branches, dark/light theme); v0.8 reference-research block (16 new effects + `halftone`/`crt`/`dither`/`gradient_map`/`camo` upgrades); v0.9 texture input (`map_layout` from a loaded image, `patterns`), category grouping moved out; v0.10 `ascii` upgrades + `madness`/`nasdaq`; new v0.13 shape-growth (shape source, jump-flood distance prepass, 27 effects); v1.0 SVG export; out-of-scope animation modes; dependency graph +v0.6.z, +v0.13, +texture input.
+- [ ] [`CLAUDE.md`](CLAUDE.md) -- status effect lists -> names; styled-id sentence -> name rule + `EFFECTS.md`; Next: v0.6.z nonblocking, research effects in v0.8/v0.9/v0.10/v0.13.
+- [ ] [`README.md`](README.md) -- features: link `EFFECTS.md`; roadmap: v0.6.z UI redesign, dropped the done compute-precision item.
+
 ## 2026-12-07 -- status: v0.6.x progress (main)
 
 - [ ] [`CLAUDE.md`](CLAUDE.md) -- Status: `Next:` drops cache and colour precision (done), lists key prepass + bounded preview resolution; `pxlsrt` performance paragraph covers per-line dispatch, compute cache, `Rgba16Float` store, scratch layouts, and the pending lavapipe golden regen.
