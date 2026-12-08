@@ -60,6 +60,51 @@ Minimal ceremony, applied from v0.4 onward:
 - `main` always builds, always runs, goldens always green (`cargo test` —
   the harness has existed since v0.3.x).
 
+## Distribution & funding (parallel track)
+
+Runs beside the feature phases from v0.6 on; nothing here blocks or waits
+for an effect phase. The big announcement waits for the first downloadable
+build.
+
+**Model (decided 2026-12-08):**
+
+- Source is free, always (GPL-3.0-or-later; GitHub canonical with issues, CI
+  and releases since 2026-12-08, Codeberg a read-only mirror). The CLA keeps
+  the copyright with the project, which keeps paid stores and a later
+  commercial licence possible.
+- **Linux binaries are free**: GitHub Releases, AUR, Flathub,
+  Gentoo, Void, Nix.
+- **itch.io**: every official build pay-what-you-want, as an "in
+  development" page with devlogs per release.
+- **Donations**: Liberapay, Ko-fi, GitHub Sponsors; a README "Support"
+  section and `FUNDING.yml` once the accounts exist.
+- **Windows** builds ship unsigned first (SmartScreen warns until the file
+  gains reputation); code signing only if sales justify it. **Steam** later
+  needs the $100 Steam Direct fee but no code signing.
+- **macOS** is long-term (needs a Mac to test and a paid Apple developer
+  account to notarize).
+
+**Groundwork, in order:**
+
+- **Repo basics** -- forge descriptions and topics pairing "pixrupt glitch
+  art" (the bare name is taken by an unrelated app), `Cargo.toml`
+  keywords/categories, README status line. Hero screenshot and
+  before/after examples once own or CC0 source images exist (`docs/media/`).
+- **Linux release binaries** -- tag-triggered GitHub Actions: x86_64 build +
+  sha256 checksums attached to the GitHub Release.
+- **Windows build** -- builds and runs (home dir lookup, paths, file
+  chooser), CI artifact, upload to itch with `butler`.
+- **Packages** -- AUR (`pixrupt` source + `pixrupt-bin`), Flathub, Gentoo
+  ebuild (overlay first), Void `xbps-src` template, Nix (flake, then
+  nixpkgs), crates.io (`cargo install pixrupt`; trim the package with an
+  `include` list, goldens stay out).
+- **Home page** -- one page on GitHub Pages (gallery, downloads, features),
+  submitted to Google Search Console.
+- **Announce with the first binary release** -- art communities with images
+  made in pixrupt (r/glitch_art, r/generative, Mastodon #glitchart); r/rust
+  weekly thread, r/linux, This Week in Rust, egui showcase, Show HN /
+  Lobsters; AlternativeTo (vs Photomosh, Glitch Lab) and awesome lists.
+
 ## Current state (done)
 
 Everything through **v0.6.0** is shipped and tagged: image I/O with in-app
@@ -922,9 +967,9 @@ and the colour param kind (v0.8).
   help/tour; i18n scaffold (English + structure for translations); performance
   pass (target 60 fps with ~5 stacked GPU effects on a 4K image, mid-range GPU)
   — the per-effect cost work starts much earlier, in v0.6.x.
-- **Packaging:** Flatpak (Flathub); static x86_64 + aarch64 binaries (`cross`);
-  AppImage fallback; Codeberg release artifacts + signed checksums; `man
-  pixrupt` + `--help`.
+- **Packaging:** the distribution track above ships binaries and packages
+  well before 1.0; v1.0 adds static aarch64 binaries (`cross`), an AppImage
+  fallback, signed checksums, and `man pixrupt` + `--help`.
 - **Project files:** `.pixrupt` schema v1 finalized and documented; import a
   still from `.pixrupt`; export at any resolution as PNG / JPEG / WebP / TIFF.
 - **SVG export** for shape-based effects (`halftone`, `stippling`, `dither`,

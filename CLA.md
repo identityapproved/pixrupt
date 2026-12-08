@@ -91,11 +91,11 @@ become aware that would make these representations inaccurate in any respect.
 
 ## How to accept
 
-Codeberg/Forgejo has no built-in CLA bot, so acceptance is manual: in the
-**description of Your first merge request**, include the statement
+There is no CLA bot, so acceptance is manual: in the **description of Your
+first pull request**, include the statement
 
 > I have read and agree to the pixrupt CLA (CLA.md).
 
-(or tick an equivalent checkbox if the merge-request template provides one).
-Submitting that merge request constitutes Your acceptance of this Agreement for
-all Contributions in it and in Your subsequent merge requests.
+(or tick an equivalent checkbox if the pull-request template provides one).
+Submitting that pull request constitutes Your acceptance of this Agreement for
+all Contributions in it and in Your subsequent pull requests.
