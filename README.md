@@ -1,6 +1,14 @@
 # pixrupt
 
-GPU-accelerated glitch art studio for Linux — Rust, egui + wgpu.
+**pixrupt** is a GPU-accelerated glitch art studio for Linux: pixel sorting,
+channel shifts, analog tape, smear, halftone and dither effects in a live,
+reorderable stack. Rust, egui + wgpu. Free and open source (GPL-3.0).
+
+> **Status:** in development (v0.6). Linux only for now; no prebuilt
+> binaries yet, build from source below.
+
+<!-- Hero: a screenshot of the UI and before/after examples go here once
+     example images (own or CC0 sources) exist under docs/media/. -->
 
 pixrupt loads an image, renders it live on a wgpu canvas, and lets you corrupt
 it through a reorderable GPU effect stack, then export the result. Build a
@@ -8,10 +16,10 @@ stack from 29 effects, tune each entry live, paint per-effect masks, and save
 the image at source resolution or preserve the recipe as a `.pixrupt` project.
 
 > **Source:** the canonical repository is on
-> [Codeberg](https://codeberg.org/identityapproved/pixrupt). The
-> [GitHub repository](https://github.com/identityapproved/pixrupt) is a
-> read-only backup mirror — develop, file issues, and open pull/merge requests
-> on Codeberg.
+> [GitHub](https://github.com/identityapproved/pixrupt): issues, pull
+> requests and releases live there. The
+> [Codeberg repository](https://codeberg.org/identityapproved/pixrupt) is a
+> read-only mirror.
 
 ## Features
 
@@ -28,7 +36,8 @@ the image at source resolution or preserve the recipe as a `.pixrupt` project.
 - Snapshot undo/redo for stack structure and coalesced parameter drags.
 - Versioned `.pixrupt` project files storing the source reference and complete
   effect stack.
-- In-app file browser (load) and save dialog (no native portal dependency).
+- Keyboard-driven in-app file chooser with type-to-filter and image preview,
+  plus a save dialog (no native portal dependency).
 - Export to PNG, JPEG, BMP, or GIF at the original resolution; default name
   `pixrupt_<timestamp>.<source-ext>`, saved next to the source by default.
 
@@ -49,7 +58,8 @@ cargo fmt            # format (cargo +nightly fmt for comment wrapping)
 
 ## Usage
 
-- Use the folder button to load an image or `.pixrupt` project.
+- `/LOAD` opens the file chooser for an image or `.pixrupt` project: arrows
+  or j/k move, typing filters, Enter opens, Backspace goes up, Esc closes.
 - Expand a category in the left picker and check effects to add them to the
   stack. Unchecking removes that effect.
 - Use the right stack panel to enable, reorder, remove, randomize, and choose
@@ -57,8 +67,8 @@ cargo fmt            # format (cargo +nightly fmt for comment wrapping)
 - Drag the canvas for drag-aware effects, click it to randomize the selected
   entry, or enable brush mode to paint that entry's mask.
 - Undo with Ctrl+Z; redo with Ctrl+Shift+Z or Ctrl+Y.
-- Use the save button and choose an image extension for a rendered export, or
-  use `.pixrupt` to save the editable project.
+- `/EXPORT` saves a rendered image (the extension picks PNG, JPEG, BMP or
+  GIF), or `.pixrupt` to save the editable project.
 
 ## Requirements
 
@@ -84,9 +94,10 @@ lavapipe) is the supported path.
 ## Roadmap
 
 v0.6 is complete. The required next work is pixel-sort performance before the
-v0.7 heightfield/3D phase; a terminal-style UI redesign with dark/light themes
-(v0.6.z) runs alongside it. See [`ROADMAP.md`](ROADMAP.md) for the phased plan
-through v1.0 and beyond.
+v0.7 heightfield/3D phase; the terminal-style UI redesign (v0.6.z) continues
+alongside it. Prebuilt binaries come next on a parallel distribution track:
+free Linux builds and packages, pay-what-you-want builds on itch.io. See
+[`ROADMAP.md`](ROADMAP.md) for the phased plan through v1.0 and beyond.
 
 ## Contributing
 

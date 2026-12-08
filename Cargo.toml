@@ -3,8 +3,11 @@ name = "pixrupt"
 version = "0.6.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "GPU-accelerated glitch art studio for Linux (egui + wgpu)"
-repository = "https://codeberg.org/identityapproved/pixrupt"
+description = "pixrupt glitch art studio: GPU-accelerated glitch art for Linux (Rust, egui, wgpu)"
+repository = "https://github.com/identityapproved/pixrupt"
+readme = "README.md"
+keywords = ["glitch-art", "glitch", "pixel-sorting", "image-editor", "wgpu"]
+categories = ["multimedia::images", "graphics"]
 
 [dependencies]
 # egui / eframe / egui-wgpu / wgpu MUST be a mutually-compatible set (lockstep release).
