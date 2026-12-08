@@ -564,16 +564,26 @@ egui and app state only -- no renderer change, goldens untouched -- so this
 phase runs alongside v0.6.x and blocks nothing. One `ui` branch per item;
 kittest UI tests follow each change.
 
-- **`feat/ui-theme`** -- new `src/theme.rs`: one bundled OFL monospace font via
-  `egui::FontDefinitions`; **dark and light** `Visuals` (dark: near-black
-  ground, off-white text, one loud accent; light: the inverse, same accent).
-  Top-bar toggle; the default follows the system through egui's theme
-  preference. First step: take screenshots of both reference apps -- their
-  fonts and exact colours could not be scraped -- then fix font and palette.
-- **`feat/ui-panel-chrome`** -- panel headers `/effects`, `/stack`, `/params`,
-  `/history`, each with an `[x]` close; effect rows render as text toggles,
-  `[ ] name` inactive and `[*] name` active; a `new` badge on effects added in
-  the current minor version.
+- **`feat/ui-theme-chrome`** -- theme and panel chrome landed as one branch.
+  `src/theme.rs`: Iosevka Term subset bundled from `assets/fonts/` (Latin,
+  punctuation, arrows, box drawing; ~100 KB per weight, OFL in
+  `assets/fonts/OFL.md`); `theme::Palette` with `LIGHT` / `DARK` (mono + one
+  red accent, contrast-tested); square, shadowless `Visuals`; window follows
+  the system theme, top-bar `[DARK]` / `[LIGHT]` flips it. Chrome: caps
+  labels, `/EFFECTS` and `/STACK` headers, `[ ]` / `[*]` toggle rows,
+  `[+]` / `[-]` category groups, solid `/LOAD` and `/EXPORT` buttons, text
+  buttons (`[CLEAR]`, `[ON]`, `[X]`, `[RNDM]`), dashed panel edges,
+  `theme::rule_slider` (dashed rule + block cursor + number box, click to
+  focus, arrows step 1%). File chooser rewritten as a modal TUI list
+  (`src/picker.rs`): `/LOAD` with cursor row, type-to-filter, j/k and arrow
+  keys, sizes (long names elided); fixed-size panel; the list fills it, and
+  narrows to 300 px on a file to show its preview beside it (decoded up
+  to 1024 px on a worker thread after the cursor rests 150 ms, cached;
+  `.pixrupt` shows its stack and source image); `/SAVE` with a list/name zone on Tab. Still
+  open from the chrome list: `[X]` close on panels and the `new` badge
+  (needs per-effect "added in" data).
+- **Theme switcher** (later) -- more `theme::Palette` consts (catppuccin,
+  dracula, rose-pine, ...) and a picker; the palette roles stay the same.
 - **`feat/ui-param-rows`** -- rows read `label value+unit`: a unit field on
   `ParamSpec` (`px`, `%`, `x` multiplier, none). Drag to scrub, or type a value
   past the slider's soft range; cost knobs (iterations, samples, `max_run`)

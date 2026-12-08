@@ -1878,15 +1878,15 @@ impl Effect {
                     fields[spec.index] = pivot - shown;
                 }
                 ParamKind::Toggle => {
-                    let mut on = fields[spec.index] >= 0.5;
-                    if ui.checkbox(&mut on, label).changed() {
-                        fields[spec.index] = if on { 1.0 } else { 0.0 };
+                    let on = fields[spec.index] >= 0.5;
+                    if crate::theme::toggle_row(ui, on, &label.to_uppercase()).clicked() {
+                        fields[spec.index] = if on { 0.0 } else { 1.0 };
                     }
                 }
                 ParamKind::Choice(options) => {
                     let mut sel = (fields[spec.index].round() as usize).min(options.len() - 1);
                     ui.horizontal(|ui| {
-                        ui.label(label);
+                        ui.label(label.to_uppercase());
                         for (i, option) in options.iter().enumerate() {
                             ui.selectable_value(&mut sel, i, *option);
                         }
@@ -1895,7 +1895,7 @@ impl Effect {
                 }
                 ParamKind::Seed { max } => {
                     labeled_slider(ui, &mut fields[spec.index], 0.0..=max, label);
-                    if ui.button("reroll seed").clicked() {
+                    if crate::theme::text_button(ui, "[REROLL]").clicked() {
                         fields[spec.index] = rng.range(0.0, max);
                     }
                 }
@@ -1914,13 +1914,11 @@ pub(crate) fn labeled_slider(
     ui: &mut egui::Ui,
     value: &mut f32,
     range: std::ops::RangeInclusive<f32>,
-    label: impl Into<egui::WidgetText>,
+    label: &str,
 ) {
-    ui.label(label);
-    // Fill the remaining row width with the track, leaving room for the value
-    // box; clamp so it stays usable if the panel is ever very narrow.
-    ui.spacing_mut().slider_width = (ui.available_width() - 56.0).max(80.0);
-    ui.add(egui::Slider::new(value, range));
+    let caption = label.to_uppercase();
+    ui.label(&caption);
+    crate::theme::rule_slider(ui, value, range, None, &caption);
 }
 
 #[cfg(test)]

@@ -16,6 +16,8 @@ the image at source resolution or preserve the recipe as a `.pixrupt` project.
 ## Features
 
 - Live GPU preview with a reorderable, enable/disable effect stack.
+- Terminal-style monospace UI (bundled Iosevka Term) with light and dark
+  themes; follows the system theme, toggle in the top bar.
 - 29 effects across channel/split, color/tone, distortion, analog, and
   halftone/dither categories, including compute pixel sort and iterative smear.
   [`EFFECTS.md`](EFFECTS.md) lists every shipped and planned effect.
