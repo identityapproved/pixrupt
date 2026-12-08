@@ -20,6 +20,7 @@ mod golden;
 mod picker;
 mod project;
 mod renderer;
+mod theme;
 
 use std::collections::{HashMap, HashSet};
 
@@ -210,6 +211,9 @@ impl Pixrupt {
         // later fetches it by type via `resources.get()/get_mut()`. Keeping it
         // here — instead of in `Pixrupt` — is what lets the `&self` paint
         // callback reach mutable GPU state without threading it through the UI.
+        theme::install_fonts(&cc.egui_ctx);
+        theme::apply(&cc.egui_ctx);
+
         let resources = RenderResources::new(&wgpu.device, wgpu.target_format);
         wgpu.renderer.write().callback_resources.insert(resources);
 
@@ -262,7 +266,7 @@ impl Pixrupt {
         // Surface the last load/save failure, if any. The load/save/options
         // buttons themselves live in `actions_ui`, pinned to the panel bottom.
         if let Some(err) = &self.error {
-            ui.colored_label(egui::Color32::RED, err);
+            ui.colored_label(theme::palette(ui).error, err);
             ui.separator();
         }
         // Effect picker: one collapsible list per category, collapsed by
@@ -271,36 +275,33 @@ impl Pixrupt {
         // it the canvas target; unticking removes it. One instance per kind
         // for now — the checkbox model can't express duplicates. An empty
         // stack is the default no-effect state, so `none` isn't listed.
-        ui.label("Effects");
+        theme::header(ui, "/EFFECTS");
         for (group, kinds) in EffectKind::CATEGORIES {
             ui.add_space(2.0);
-            egui::CollapsingHeader::new(*group)
-                .default_open(false)
-                .show(ui, |ui| {
-                    for &k in *kinds {
-                        let mut on = self.stack.iter().any(|e| e.effect.kind() == k);
-                        if ui.checkbox(&mut on, k.label()).changed() {
-                            if on {
-                                if self.stack.len() >= MAX_STACK {
-                                    self.error =
-                                        Some(format!("Stack is full ({MAX_STACK} effects max)"));
-                                } else {
-                                    let mut e = k.default_effect();
-                                    e.randomize(&mut self.rng);
-                                    let mut entry = StackEntry::new(e);
-                                    entry.id = self.next_id;
-                                    self.next_id += 1;
-                                    self.stack.push(entry);
-                                    self.selected = self.stack.len() - 1;
-                                }
+            theme::group(ui, ("effect_group", *group), &group.to_uppercase(), |ui| {
+                for &k in *kinds {
+                    let on = self.stack.iter().any(|e| e.effect.kind() == k);
+                    if theme::toggle_row(ui, on, &k.label().to_uppercase()).clicked() {
+                        if !on {
+                            if self.stack.len() >= MAX_STACK {
+                                self.error =
+                                    Some(format!("Stack is full ({MAX_STACK} effects max)"));
                             } else {
-                                self.stack.retain(|e| e.effect.kind() != k);
-                                self.selected =
-                                    self.selected.min(self.stack.len().saturating_sub(1));
+                                let mut e = k.default_effect();
+                                e.randomize(&mut self.rng);
+                                let mut entry = StackEntry::new(e);
+                                entry.id = self.next_id;
+                                self.next_id += 1;
+                                self.stack.push(entry);
+                                self.selected = self.stack.len() - 1;
                             }
+                        } else {
+                            self.stack.retain(|e| e.effect.kind() != k);
+                            self.selected = self.selected.min(self.stack.len().saturating_sub(1));
                         }
                     }
-                });
+                }
+            });
         }
     }
 
@@ -310,23 +311,22 @@ impl Pixrupt {
     /// then the global multiplier. `update` only shows this panel while the
     /// stack is non-empty.
     fn stack_ui(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.heading("stack");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // The r3$3t successor (see ROADMAP v0.4 TODO): clears the
-                // whole chain. A structural edit like any other, so it lands
-                // in the undo history automatically.
-                if ui
-                    .button("clear")
-                    .on_hover_text("Remove all effects (undoable)")
-                    .clicked()
-                {
-                    self.stack.clear();
-                    self.selected = 0;
-                }
-            });
+        theme::header_with(ui, "/STACK", |ui| {
+            // Clears the whole chain. A structural edit like any other, so it
+            // lands in the undo history automatically.
+            if theme::text_button(ui, "[CLEAR]")
+                .on_hover_text("Remove all effects (undoable)")
+                .clicked()
+            {
+                self.stack.clear();
+                self.selected = 0;
+            }
         });
-        ui.label("Applied top to bottom.");
+        ui.label(
+            egui::RichText::new("APPLIED TOP TO BOTTOM")
+                .small()
+                .color(theme::palette(ui).dim),
+        );
         ui.separator();
         // Reorder/remove ops are collected during the draw and applied after
         // the loop — mutating the vec mid-iteration would shift the very
@@ -336,42 +336,57 @@ impl Pixrupt {
             let kind = self.stack[i].effect.kind();
             // Salt with the position, not the kind, so egui's open/closed
             // memory follows the slot through reorders.
-            egui::CollapsingHeader::new(kind.label())
-                .id_salt(("stack_entry", i))
-                .default_open(true)
-                .show(ui, |ui| {
-                    ui.label(kind.subtitle());
-                    ui.horizontal(|ui| {
-                        let entry = &mut self.stack[i];
-                        ui.checkbox(&mut entry.enabled, "on")
-                            .on_hover_text("Render this entry (off keeps it in the list)");
-                        if ui.button("↑").on_hover_text("Move up").clicked() {
-                            op = Some(StackOp::MoveUp(i));
-                        }
-                        if ui.button("↓").on_hover_text("Move down").clicked() {
-                            op = Some(StackOp::MoveDown(i));
-                        }
-                        if ui.button("✖").on_hover_text("Remove from stack").clicked() {
-                            op = Some(StackOp::Remove(i));
-                        }
-                        if ui
-                            .button("rndm")
-                            .on_hover_text("Randomize parameters")
-                            .clicked()
-                        {
-                            op = Some(StackOp::Randomize(i));
-                        }
-                    });
-                    // Canvas clicks/drags apply to the target entry only.
-                    ui.radio_value(&mut self.selected, i, "canvas target")
-                        .on_hover_text("Image clicks randomize / drags manipulate this entry");
-                    if self.stack[i].effect.draggable() && self.selected == i && !self.painting {
-                        ui.label("Drag on the image to move it.");
+            theme::entry(ui, ("stack_entry", i), &kind.label().to_uppercase(), |ui| {
+                let dim = theme::palette(ui).dim;
+                ui.label(egui::RichText::new(kind.subtitle()).color(dim));
+                ui.horizontal(|ui| {
+                    let entry = &mut self.stack[i];
+                    let state = if entry.enabled { "[ON]" } else { "[OFF]" };
+                    if theme::text_button(ui, state)
+                        .on_hover_text("Render this entry (off keeps it in the list)")
+                        .clicked()
+                    {
+                        entry.enabled = !entry.enabled;
                     }
-                    self.mask_controls_ui(ui, i);
-                    ui.separator();
-                    self.stack[i].effect.ui(ui, &mut self.rng);
+                    if theme::text_button(ui, "[↑]")
+                        .on_hover_text("Move up")
+                        .clicked()
+                    {
+                        op = Some(StackOp::MoveUp(i));
+                    }
+                    if theme::text_button(ui, "[↓]")
+                        .on_hover_text("Move down")
+                        .clicked()
+                    {
+                        op = Some(StackOp::MoveDown(i));
+                    }
+                    if theme::text_button(ui, "[X]")
+                        .on_hover_text("Remove from stack")
+                        .clicked()
+                    {
+                        op = Some(StackOp::Remove(i));
+                    }
+                    if theme::text_button(ui, "[RNDM]")
+                        .on_hover_text("Randomize parameters")
+                        .clicked()
+                    {
+                        op = Some(StackOp::Randomize(i));
+                    }
                 });
+                // Canvas clicks/drags apply to the target entry only.
+                if theme::toggle_row(ui, self.selected == i, "TARGET")
+                    .on_hover_text("Image clicks randomize / drags manipulate this entry")
+                    .clicked()
+                {
+                    self.selected = i;
+                }
+                if self.stack[i].effect.draggable() && self.selected == i && !self.painting {
+                    ui.label(egui::RichText::new("DRAG ON THE IMAGE TO MOVE IT").color(dim));
+                }
+                self.mask_controls_ui(ui, i);
+                ui.separator();
+                self.stack[i].effect.ui(ui, &mut self.rng);
+            });
         }
         if let Some(op) = op {
             self.apply_stack_op(op);
@@ -380,15 +395,15 @@ impl Pixrupt {
         // Global value multiplier (1..100). Scales every enabled entry's
         // slider-backed params on their way to the GPU (sliders keep their
         // base values). Hidden when no enabled entry has a magnitude to scale.
-        // `SliderClamping::Always` clamps both drag and manual entry.
+        // The track and the number box both clamp to the range.
         if self.stack.iter().any(|e| e.enabled && e.effect.scalable()) {
-            ui.label("Multiplier");
-            ui.spacing_mut().slider_width = (ui.available_width() - 56.0).max(80.0);
-            ui.add(
-                egui::Slider::new(&mut self.multiplier, 1.0..=100.0)
-                    .step_by(1.0)
-                    .max_decimals(0)
-                    .clamping(egui::SliderClamping::Always),
+            ui.label("MULTIPLIER");
+            theme::rule_slider(
+                ui,
+                &mut self.multiplier,
+                1.0..=100.0,
+                Some(1.0),
+                "MULTIPLIER",
             );
         }
     }
@@ -469,9 +484,8 @@ impl Pixrupt {
     fn mask_controls_ui(&mut self, ui: &mut egui::Ui, i: usize) {
         let is_painting = self.painting && self.selected == i;
         ui.horizontal(|ui| {
-            let toggle = if is_painting { "done" } else { "brush" };
-            if ui
-                .button(toggle)
+            let toggle = if is_painting { "[DONE]" } else { "[BRUSH]" };
+            if theme::text_button(ui, toggle)
                 .on_hover_text("Paint this entry's mask on the image (0 = hidden, paint it in)")
                 .clicked()
             {
@@ -495,8 +509,7 @@ impl Pixrupt {
             }
             let id = self.stack[i].id;
             if self.masks.contains_key(&id) {
-                if ui
-                    .button("fill")
+                if theme::text_button(ui, "[FILL]")
                     .on_hover_text("Mask fully on (effect everywhere)")
                     .clicked()
                 {
@@ -504,8 +517,7 @@ impl Pixrupt {
                         m.fill(255);
                     }
                 }
-                if ui
-                    .button("empty")
+                if theme::text_button(ui, "[EMPTY]")
                     .on_hover_text("Mask fully off (effect hidden, paint it back in)")
                     .clicked()
                 {
@@ -513,8 +525,7 @@ impl Pixrupt {
                         m.fill(0);
                     }
                 }
-                if ui
-                    .button("off")
+                if theme::text_button(ui, "[UNMASK]")
                     .on_hover_text("Remove the mask (effect applies everywhere again)")
                     .clicked()
                 {
@@ -526,11 +537,18 @@ impl Pixrupt {
             }
         });
         if self.painting && self.selected == i {
-            ui.label("Paint on the image; the effect shows where the mask is white.");
+            let dim = theme::palette(ui).dim;
+            ui.label(
+                egui::RichText::new("PAINT ON THE IMAGE; THE EFFECT SHOWS WHERE THE MASK IS WHITE")
+                    .small()
+                    .color(dim),
+            );
             labeled_slider(ui, &mut self.brush.radius, 1.0..=256.0, "Brush radius");
             labeled_slider(ui, &mut self.brush.hardness, 0.0..=1.0, "Hardness");
             labeled_slider(ui, &mut self.brush.flow, 0.0..=1.0, "Flow");
-            ui.checkbox(&mut self.brush.erase, "Erase");
+            if theme::toggle_row(ui, self.brush.erase, "ERASE").clicked() {
+                self.brush.erase = !self.brush.erase;
+            }
         }
     }
 
@@ -603,58 +621,62 @@ impl Pixrupt {
         }
     }
 
-    /// Draw the bottom action bar: three square, icon-only buttons (load, save,
-    /// options) pinned to the foot of the left panel. Load/save open the in-app
-    /// browsers (drawn later, after panels); options is a placeholder.
+    /// Draw the bottom action bar: solid load/export buttons pinned to the
+    /// foot of the left panel. Both open the in-app browsers (drawn later,
+    /// after the panels).
     fn actions_ui(&mut self, ui: &mut egui::Ui) {
-        // Square buttons sized to split the panel width three ways, minus the
-        // inter-button spacing, so they fill the row without overflowing.
-        let gap = ui.spacing().item_spacing.x;
-        let side = ((ui.available_width() - 2.0 * gap) / 3.0).floor().max(24.0);
-        let sq = egui::vec2(side, side);
-        let glyph = |s: &str| egui::RichText::new(s).size(side * 0.5);
+        ui.add_space(6.0);
+        if theme::solid_button(ui, "/LOAD")
+            .on_hover_text("Load image or .pixrupt project")
+            .clicked()
+        {
+            self.picker.open();
+        }
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            if ui
-                .add_sized(sq, egui::Button::new(glyph("📂")))
-                .on_hover_text("Load image or .pixrupt project")
-                .clicked()
-            {
-                self.picker.open();
-            }
-            if ui
-                .add_sized(sq, egui::Button::new(glyph("💾")))
-                .on_hover_text("Save image (name it .pixrupt to save the project)")
-                .clicked()
-            {
-                // Default name: pixrupt_<UTC timestamp>.<source ext>,
-                // preserving the loaded image's extension/format.
-                let name = format!("pixrupt_{}.{}", timestamp(), self.source_ext);
-                self.save_dialog
-                    .open(name, self.source_ext.clone(), self.source_dir.clone());
-            }
-            // Options: not wired up yet.
-            ui.add_sized(sq, egui::Button::new(glyph("⚙")))
-                .on_hover_text("Options (coming soon)");
-        });
-        ui.add_space(4.0);
+        if theme::solid_button(ui, "/EXPORT")
+            .on_hover_text("Save image (name it .pixrupt to save the project)")
+            .clicked()
+        {
+            // Default name: pixrupt_<UTC timestamp>.<source ext>, preserving
+            // the loaded image's extension/format.
+            let name = format!("pixrupt_{}.{}", timestamp(), self.source_ext);
+            self.save_dialog
+                .open(name, self.source_ext.clone(), self.source_dir.clone());
+        }
+        ui.add_space(6.0);
     }
 
-    /// Draw the window-wide top bar: the app name on the left, an exit button on
-    /// the right. Exit asks eframe to close the window.
+    /// Draw the window-wide top bar: the wordmark on the left; exit, theme
+    /// toggle and undo/redo on the right. Exit asks eframe to close the window.
     fn top_bar_ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("pixrupt");
+            ui.label(egui::RichText::new("PIXRUPT").font(theme::bold(18.0)));
             // Push the exit button to the far right; undo/redo sit beside it
             // so they stay reachable even when the stack panel is hidden
             // (e.g. right after undoing into an empty stack).
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("✖").on_hover_text("Exit").clicked() {
+                if theme::text_button(ui, "[X]")
+                    .on_hover_text("Exit")
+                    .clicked()
+                {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }
                 ui.separator();
+                let dark = ui.visuals().dark_mode;
+                let (label, next) = if dark {
+                    ("[LIGHT]", egui::Theme::Light)
+                } else {
+                    ("[DARK]", egui::Theme::Dark)
+                };
+                if theme::text_button(ui, label)
+                    .on_hover_text("Switch theme")
+                    .clicked()
+                {
+                    ui.ctx().set_theme(next);
+                }
+                ui.separator();
                 if ui
-                    .add_enabled(!self.redo.is_empty(), egui::Button::new("↷"))
+                    .add_enabled(!self.redo.is_empty(), egui::Button::new("[↷]").frame(false))
                     .on_hover_text("Redo (Ctrl+Shift+Z / Ctrl+Y)")
                     .clicked()
                 {
@@ -663,7 +685,7 @@ impl Pixrupt {
                 if ui
                     .add_enabled(
                         !self.undo.is_empty() || self.pending,
-                        egui::Button::new("↶"),
+                        egui::Button::new("[↶]").frame(false),
                     )
                     .on_hover_text("Undo (Ctrl+Z)")
                     .clicked()
@@ -882,7 +904,12 @@ impl eframe::App for Pixrupt {
         // Undo/redo shortcuts. Consumed first so a focused slider's arrow-key
         // handling can't swallow them. Ctrl+Shift+Z before Ctrl+Z — shortcut
         // matching ignores extra modifiers otherwise.
+        // An open file dialog owns the keyboard: no stack edits behind it.
+        let dialog_open = self.picker.is_open() || self.save_dialog.is_open();
         let (undo_hit, redo_hit) = ctx.input_mut(|i| {
+            if dialog_open {
+                return (false, false);
+            }
             let redo = i.consume_shortcut(&egui::KeyboardShortcut::new(
                 egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
                 egui::Key::Z,
@@ -909,15 +936,21 @@ impl eframe::App for Pixrupt {
         // labels become active.
         // Window-wide top bar: app name + exit. Shown before the side panel so
         // it spans the full window width.
-        egui::TopBottomPanel::top("top_bar").show(ctx, |ui| self.top_bar_ui(ui));
+        let top = egui::TopBottomPanel::top("top_bar")
+            .show_separator_line(false)
+            .show(ctx, |ui| self.top_bar_ui(ui))
+            .response
+            .rect;
 
-        egui::SidePanel::left("controls")
+        let left = egui::SidePanel::left("controls")
             .resizable(false)
+            .show_separator_line(false)
             .exact_width(220.0)
             .show(ctx, |ui| {
                 // Action bar pinned to the panel foot; the scrollable controls
                 // fill the space above it.
                 egui::TopBottomPanel::bottom("controls_actions")
+                    .show_separator_line(false)
                     .show_inside(ui, |ui| self.actions_ui(ui));
                 egui::CentralPanel::default().show_inside(ui, |ui| {
                     egui::ScrollArea::vertical().show(ui, |ui| self.controls_ui(ui));
@@ -927,127 +960,147 @@ impl eframe::App for Pixrupt {
         // Right column: the effect stack. Only exists while the stack is
         // non-empty — with no effects there is nothing to adjust, so the
         // canvas gets the space back.
-        if !self.stack.is_empty() {
+        let right = (!self.stack.is_empty()).then(|| {
             egui::SidePanel::right("params")
                 .resizable(false)
+                .show_separator_line(false)
                 .exact_width(220.0)
                 .show(ctx, |ui| {
                     egui::ScrollArea::vertical().show(ui, |ui| self.stack_ui(ui));
-                });
+                })
+                .response
+                .rect
+        });
+        // Dashed rules on the panels' canvas-facing edges.
+        let l = left.response.rect;
+        let y = top.bottom() - 0.5;
+        theme::dashed_rule(ctx, egui::pos2(top.left(), y), egui::pos2(top.right(), y));
+        let x = l.right() - 0.5;
+        theme::dashed_rule(ctx, egui::pos2(x, l.top()), egui::pos2(x, l.bottom()));
+        if let Some(r) = right {
+            let x = r.left() + 0.5;
+            theme::dashed_rule(ctx, egui::pos2(x, r.top()), egui::pos2(x, r.bottom()));
         }
 
         // Center: the GPU-rendered preview canvas.
-        egui::CentralPanel::default().show(ctx, |ui| {
-            // Aspect-fit the canvas inside the available space (letterbox):
-            // scale the longer image axis down so the whole image fits without
-            // distortion, leaving empty bars on the other axis.
-            let avail = ui.available_size();
-            let [iw, ih] = self.image_size;
-            let aspect = iw as f32 / ih as f32;
-            let mut size = avail;
-            if avail.x / avail.y > aspect {
-                // Space is wider than the image: limit width.
-                size.x = avail.y * aspect;
-            } else {
-                // Space is taller than the image: limit height.
-                size.y = avail.x / aspect;
-            }
+        // The canvas surround uses the ground colour so the panels read as
+        // separate surfaces.
+        let canvas_frame =
+            egui::Frame::central_panel(&ctx.style()).fill(theme::palette_of(ctx).ground);
+        egui::CentralPanel::default()
+            .frame(canvas_frame)
+            .show(ctx, |ui| {
+                // Aspect-fit the canvas inside the available space (letterbox):
+                // scale the longer image axis down so the whole image fits without
+                // distortion, leaving empty bars on the other axis.
+                let avail = ui.available_size();
+                let [iw, ih] = self.image_size;
+                let aspect = iw as f32 / ih as f32;
+                let mut size = avail;
+                if avail.x / avail.y > aspect {
+                    // Space is wider than the image: limit width.
+                    size.x = avail.y * aspect;
+                } else {
+                    // Space is taller than the image: limit height.
+                    size.y = avail.x / aspect;
+                }
 
-            // Claim the whole panel, then center the image rect inside it so the
-            // letterbox bars split evenly on both sides rather than pooling at
-            // the bottom-right. Sensing is bound to the image rect only, so
-            // clicks/drags on the empty bars don't count.
-            let (outer, _) = ui.allocate_exact_size(avail, egui::Sense::hover());
-            let rect = egui::Rect::from_center_size(outer.center(), size);
-            let response = ui.interact(rect, ui.id().with("canvas"), egui::Sense::click_and_drag());
+                // Claim the whole panel, then center the image rect inside it so the
+                // letterbox bars split evenly on both sides rather than pooling at
+                // the bottom-right. Sensing is bound to the image rect only, so
+                // clicks/drags on the empty bars don't count.
+                let (outer, _) = ui.allocate_exact_size(avail, egui::Sense::hover());
+                let rect = egui::Rect::from_center_size(outer.center(), size);
+                let response =
+                    ui.interact(rect, ui.id().with("canvas"), egui::Sense::click_and_drag());
 
-            // Brush mode: canvas interaction paints the selected entry's
-            // mask instead of driving its effect.
-            let paint_target = if self.painting {
-                self.stack
-                    .get(self.selected)
-                    .map(|e| e.id)
-                    .filter(|id| *id != 0 && self.masks.contains_key(id))
-            } else {
-                None
-            };
-            if let Some(mask_id) = paint_target {
-                if (response.dragged() || response.clicked())
-                    && rect.width() > 0.0
-                    && rect.height() > 0.0
-                {
-                    if let (Some(pos), Some(mask)) = (
-                        response.interact_pointer_pos(),
-                        self.masks.get_mut(&mask_id),
-                    ) {
-                        // Pointer -> uv over the displayed rect -> mask texels.
-                        let mx = (pos.x - rect.min.x) / rect.width() * mask.width as f32;
-                        let my = (pos.y - rect.min.y) / rect.height() * mask.height as f32;
-                        match self.stroke_last {
-                            Some(last) if response.dragged() => {
-                                self.brush.stroke(mask, last, (mx, my))
+                // Brush mode: canvas interaction paints the selected entry's
+                // mask instead of driving its effect.
+                let paint_target = if self.painting {
+                    self.stack
+                        .get(self.selected)
+                        .map(|e| e.id)
+                        .filter(|id| *id != 0 && self.masks.contains_key(id))
+                } else {
+                    None
+                };
+                if let Some(mask_id) = paint_target {
+                    if (response.dragged() || response.clicked())
+                        && rect.width() > 0.0
+                        && rect.height() > 0.0
+                    {
+                        if let (Some(pos), Some(mask)) = (
+                            response.interact_pointer_pos(),
+                            self.masks.get_mut(&mask_id),
+                        ) {
+                            // Pointer -> uv over the displayed rect -> mask texels.
+                            let mx = (pos.x - rect.min.x) / rect.width() * mask.width as f32;
+                            let my = (pos.y - rect.min.y) / rect.height() * mask.height as f32;
+                            match self.stroke_last {
+                                Some(last) if response.dragged() => {
+                                    self.brush.stroke(mask, last, (mx, my))
+                                }
+                                _ => self.brush.dab(mask, mx, my),
                             }
-                            _ => self.brush.dab(mask, mx, my),
+                            self.stroke_last = Some((mx, my));
                         }
-                        self.stroke_last = Some((mx, my));
+                    } else {
+                        self.stroke_last = None;
+                    }
+                    if response.hovered() || response.dragged() {
+                        ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
                     }
                 } else {
-                    self.stroke_last = None;
-                }
-                if response.hovered() || response.dragged() {
-                    ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
-                }
-            } else {
-                // A click (press-release without a drag) randomizes the target
-                // entry's values — a fast way to explore the parameter space.
-                if response.clicked() {
-                    if let Some(entry) = self.stack.get_mut(self.selected) {
-                        entry.effect.randomize(&mut self.rng);
+                    // A click (press-release without a drag) randomizes the target
+                    // entry's values — a fast way to explore the parameter space.
+                    if response.clicked() {
+                        if let Some(entry) = self.stack.get_mut(self.selected) {
+                            entry.effect.randomize(&mut self.rng);
+                        }
+                    }
+
+                    // Route a drag on the image to the target entry. The delta is
+                    // normalized by the displayed rect so it maps to image space
+                    // regardless of how the canvas is scaled/letterboxed. The
+                    // effect (via `CanvasDrag`) decides what the drag means.
+                    if response.dragged() && rect.width() > 0.0 && rect.height() > 0.0 {
+                        let d = response.drag_delta();
+                        if let Some(entry) = self.stack.get_mut(self.selected) {
+                            entry.effect.drag(d.x / rect.width(), d.y / rect.height());
+                        }
+                    }
+                    // Grab affordance while hovering/dragging a draggable target.
+                    let draggable = self
+                        .stack
+                        .get(self.selected)
+                        .is_some_and(|e| e.effect.draggable());
+                    if draggable && (response.hovered() || response.dragged()) {
+                        let icon = if response.dragged() {
+                            egui::CursorIcon::Grabbing
+                        } else {
+                            egui::CursorIcon::Grab
+                        };
+                        ctx.set_cursor_icon(icon);
                     }
                 }
 
-                // Route a drag on the image to the target entry. The delta is
-                // normalized by the displayed rect so it maps to image space
-                // regardless of how the canvas is scaled/letterboxed. The
-                // effect (via `CanvasDrag`) decides what the drag means.
-                if response.dragged() && rect.width() > 0.0 && rect.height() > 0.0 {
-                    let d = response.drag_delta();
-                    if let Some(entry) = self.stack.get_mut(self.selected) {
-                        entry.effect.drag(d.x / rect.width(), d.y / rect.height());
-                    }
-                }
-                // Grab affordance while hovering/dragging a draggable target.
-                let draggable = self
-                    .stack
-                    .get(self.selected)
-                    .is_some_and(|e| e.effect.draggable());
-                if draggable && (response.hovered() || response.dragged()) {
-                    let icon = if response.dragged() {
-                        egui::CursorIcon::Grabbing
-                    } else {
-                        egui::CursorIcon::Grab
-                    };
-                    ctx.set_cursor_icon(icon);
-                }
-            }
-
-            // Hand the rect to wgpu. `new_paint_callback` schedules our
-            // `ChromaticCallback` to run inside egui's render pass for exactly
-            // this rect. We move the current params and any pending upload into
-            // the callback; `take()` ensures each upload is consumed once.
-            ui.painter().add(egui_wgpu::Callback::new_paint_callback(
-                rect,
-                EffectCallback {
-                    effects: self.active_stack(),
-                    upload: self.pending_upload.take(),
-                    mask_uploads: self.drain_mask_uploads(),
-                    // Same pointer-up signal `history_tick` coalesces undo
-                    // steps with: a gesture is one edit, so a compute entry
-                    // recomputes once at its end rather than every frame.
-                    settled: !ctx.input(|i| i.pointer.any_down()),
-                },
-            ));
-        });
+                // Hand the rect to wgpu. `new_paint_callback` schedules our
+                // `ChromaticCallback` to run inside egui's render pass for exactly
+                // this rect. We move the current params and any pending upload into
+                // the callback; `take()` ensures each upload is consumed once.
+                ui.painter().add(egui_wgpu::Callback::new_paint_callback(
+                    rect,
+                    EffectCallback {
+                        effects: self.active_stack(),
+                        upload: self.pending_upload.take(),
+                        mask_uploads: self.drain_mask_uploads(),
+                        // Same pointer-up signal `history_tick` coalesces undo
+                        // steps with: a gesture is one edit, so a compute entry
+                        // recomputes once at its end rather than every frame.
+                        settled: !ctx.input(|i| i.pointer.any_down()),
+                    },
+                ));
+            });
 
         // Draw the dialog windows last so they float above the panels. Each
         // returns a path on the frame its action button is clicked.
@@ -1107,13 +1160,50 @@ mod tests {
     fn harness() -> Harness<'static, Pixrupt> {
         // Drive both the controls and the bottom action bar so tests can reach
         // either.
-        Harness::new_ui_state(
-            |ui, app: &mut Pixrupt| {
+        // Fonts registered with `set_fonts` take effect from the next frame,
+        // so the first frame only installs them.
+        let mut fonts_ready = false;
+        let mut h = Harness::new_ui_state(
+            move |ui, app: &mut Pixrupt| {
+                if !fonts_ready {
+                    theme::install_fonts(ui.ctx());
+                    fonts_ready = true;
+                    return;
+                }
                 app.controls_ui(ui);
                 app.actions_ui(ui);
             },
             headless(),
-        )
+        );
+        h.run();
+        h
+    }
+
+    /// The top bar's theme button flips the window between light and dark.
+    #[test]
+    fn theme_toggle_flips_theme() {
+        let mut ready = false;
+        let mut h = Harness::new_ui_state(
+            move |ui, app: &mut Pixrupt| {
+                if !ready {
+                    theme::install_fonts(ui.ctx());
+                    theme::apply(ui.ctx());
+                    ready = true;
+                    return;
+                }
+                app.top_bar_ui(ui);
+            },
+            headless(),
+        );
+        h.run();
+        let before = h.ctx.theme();
+        let label = match before {
+            egui::Theme::Dark => "[LIGHT]",
+            egui::Theme::Light => "[DARK]",
+        };
+        h.get_by_label(label).click();
+        h.run();
+        assert_ne!(h.ctx.theme(), before);
     }
 
     /// Expanding a category list and ticking an effect's checkbox appends
@@ -1127,9 +1217,9 @@ mod tests {
         assert!(h.state().stack.is_empty());
         // The list is collapsed by default; its checkboxes only exist once the
         // "distortion" header is expanded.
-        h.get_by_label("distortion").click();
+        h.get_by_label("DISTORTION").click();
         h.run();
-        h.get_by_label("pixelate").click();
+        h.get_by_label("PIXELATE").click();
         h.run();
         let stack = &h.state().stack;
         assert_eq!(stack.len(), 1);
@@ -1146,10 +1236,10 @@ mod tests {
         h.state_mut()
             .stack
             .push(StackEntry::new(EffectKind::Pixelate.default_effect()));
-        h.get_by_label("distortion").click();
+        h.get_by_label("DISTORTION").click();
         h.run();
         // Box is ticked because pixelate is stacked; clicking it unticks.
-        h.get_by_label("pixelate").click();
+        h.get_by_label("PIXELATE").click();
         h.run();
         assert!(h.state().stack.is_empty());
     }
